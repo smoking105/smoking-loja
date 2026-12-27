@@ -11,7 +11,7 @@ conta, a sua loja e o seu gateway de pagamento.
 2. No Discloud, suba a pasta e configure as **variáveis** abaixo (painel do Discloud).
 3. Quando o bot subir, configure pelo Discord (só o dono):
    - `/painel` — preços e **taxas** da loja
-   - `/gateway` — token do pagamento (PushinPay ou Mercado Pago)
+   - `/gateway` — escolhe e configura o **gateway de pagamento**
    - `/prioridade` — liga/desliga a **entrega prioritária**
 
 ## Variáveis (no painel do Discloud)
@@ -24,14 +24,29 @@ conta, a sua loja e o seu gateway de pagamento.
 | `DISCORD_TOKEN` | token do seu bot do Discord |
 | `DISCORD_OWNER_ID` | seu ID de usuário do Discord |
 | `DELIVERY_API_KEY` | sua API key do Smoking Delivery |
-| **uma de pagamento** | `PUSHINPAY_TOKEN` **ou** `MERCADOPAGO_TOKEN` (ou configure depois pelo `/gateway`) |
+| **um gateway de pagamento** | configure pelo `/gateway` no Discord, ou pelas variáveis do gateway escolhido (abaixo) |
 
 ### Opcionais
 | Variável | Para quê |
 |---|---|
-| `GATEWAY` | qual gateway usar (`pushinpay` é o padrão, ou `mercadopago`) |
-| `MERCADOPAGO_EMAIL` | e-mail do comprador (Mercado Pago) |
+| `GATEWAY` | qual gateway usar: `pushinpay` (padrão), `mercadopago`, `eclipsepay`, `sharpify` ou `inter` |
 | `DELIVERY_PRIORIDADE` | `1` liga a entrega prioritária (ou use `/prioridade`) |
+
+## Gateways de pagamento
+
+Você escolhe um no `/gateway` (menu + janela pra colar os dados). As variáveis de
+cada um, se preferir configurar direto no Discloud:
+
+| Gateway | Variáveis |
+|---|---|
+| PushinPay | `PUSHINPAY_TOKEN` |
+| Mercado Pago | `MERCADOPAGO_TOKEN` (e `MERCADOPAGO_EMAIL` opcional) |
+| Eclipse Pay | `ECLIPSEPAY_URL`, `ECLIPSEPAY_TOKEN` |
+| Sharpify | `SHARPIFY_CLIENT_ID`, `SHARPIFY_CLIENT_SECRET` |
+| Banco Inter | `INTER_CLIENT_ID`, `INTER_CLIENT_SECRET`, `INTER_CHAVE` + certificado (`INTER_CERT`, `INTER_KEY`, `INTER_KEY_SENHA`) |
+
+O Banco Inter precisa de um **certificado em arquivo**: suba o arquivo junto e
+aponte `INTER_CERT`/`INTER_KEY` pra ele (o resto o `/gateway` configura).
 
 O `discloud.config` já vem pronto (`TYPE=bot`, `MAIN=bot.py`, Python 3.12, RAM 512 MB).
 

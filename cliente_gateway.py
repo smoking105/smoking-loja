@@ -1,12 +1,13 @@
-"""Configuração do gateway de pagamento pelo Discord (cópia self-host).
+"""Configuração do gateway de pagamento e da prioridade pelo Discord (cópia self-host).
 
 Só o dono usa. O token nunca é digitado como argumento de comando (ficaria no
-histórico do Discord): a pessoa escolhe o gateway num menu e digita o token
-numa janela (modal), e a resposta é sempre efêmera.
+histórico): a pessoa escolhe o gateway num menu e digita os dados numa janela
+(modal), e a resposta é sempre efêmera.
 
-v1: apenas gateways de token simples (PushinPay e Mercado Pago). O Banco Inter
-exige arquivo de certificado e fica para depois; continua configurável pelo
-.env normalmente.
+Todos os gateways da loja aparecem. Os que usam só token/segredo são
+configurados inteiros aqui. O Banco Inter também precisa de um certificado em
+arquivo: os campos de texto entram aqui, mas o certificado (INTER_CERT,
+INTER_KEY, INTER_KEY_SENHA) vai pelas variáveis/arquivo do Discloud.
 """
 
 from __future__ import annotations
@@ -19,30 +20,60 @@ from discord import app_commands
 import config_bot
 import gateways
 
-# gateway -> campos (variável no .env, rótulo mostrado) que o modal pede
-_SIMPLES: dict[str, dict] = {
+# gateway -> campos (variável no .env, rótulo, obrigatório) e nota opcional
+_CFG: dict[str, dict] = {
     "pushinpay": {
         "titulo": "PushinPay",
-        "campos": [("PUSHINPAY_TOKEN", "Token da PushinPay")],
+        "campos": [("PUSHINPAY_TOKEN", "Token da PushinPay", True)],
     },
     "mercadopago": {
         "titulo": "Mercado Pago",
-        "campos": [("MERCADOPAGO_TOKEN", "Access Token do Mercado Pago")],
+        "campos": [
+            ("MERCADOPAGO_TOKEN", "Access Token do Mercado Pago", True),
+            ("MERCADOPAGO_EMAIL", "E-mail do comprador (opcional)", False),
+        ],
+    },
+    "eclipsepay": {
+        "titulo": "Eclipse Pay",
+        "campos": [
+            ("ECLIPSEPAY_URL", "URL da API EclipsePay", True),
+            ("ECLIPSEPAY_TOKEN", "Token da EclipsePay", True),
+        ],
+    },
+    "sharpify": {
+        "titulo": "Sharpify",
+        "campos": [
+            ("SHARPIFY_CLIENT_ID", "Client ID da Sharpify", True),
+            ("SHARPIFY_CLIENT_SECRET", "Client Secret da Sharpify", True),
+        ],
+    },
+    "inter": {
+        "titulo": "Banco Inter",
+        "campos": [
+            ("INTER_CLIENT_ID", "Client ID do Inter", True),
+            ("INTER_CLIENT_SECRET", "Client Secret do Inter", True),
+            ("INTER_CHAVE", "Chave PIX", True),
+        ],
+        "nota": (
+            "O Inter também precisa do certificado (arquivo). Suba o certificado e "
+            "configure INTER_CERT, INTER_KEY e INTER_KEY_SENHA pelas variáveis do Discloud."
+        ),
     },
 }
 
 
 class _ModalToken(discord.ui.Modal):
     def __init__(self, gid: str) -> None:
-        info = _SIMPLES[gid]
+        info = _CFG[gid]
         super().__init__(title=f"Configurar {info['titulo']}")
         self.gid = gid
         self._campos: list[tuple[str, discord.ui.TextInput]] = []
-        for env, rotulo in info["campos"]:
+        for env, rotulo, obrig in info["campos"]:
             ti = discord.ui.TextInput(
                 label=rotulo,
                 placeholder="cole aqui",
-                min_length=8,
+                required=obrig,
+                min_length=0,
                 max_length=400,
             )
             self.add_item(ti)
@@ -50,13 +81,18 @@ class _ModalToken(discord.ui.Modal):
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         for env, ti in self._campos:
-            config_bot.gravar_env(env, str(ti.value).strip())
+            valor = str(ti.value).strip()
+            if valor:
+                config_bot.gravar_env(env, valor)
         config_bot.gravar_env("GATEWAY", self.gid)
-        await interaction.response.send_message(
-            f"Pronto. Gateway **{_SIMPLES[self.gid]['titulo']}** configurado e ativado. "
-            "A loja já pode gerar PIX.",
-            ephemeral=True,
+        info = _CFG[self.gid]
+        msg = (
+            f"Pronto. Gateway **{info['titulo']}** configurado e ativado. "
+            "A loja já pode gerar PIX."
         )
+        if info.get("nota"):
+            msg += f"\n\n⚠️ {info['nota']}"
+        await interaction.response.send_message(msg, ephemeral=True)
 
 
 class _Selecao(discord.ui.Select):
@@ -65,7 +101,7 @@ class _Selecao(discord.ui.Select):
         opcoes: list[discord.SelectOption] = []
         for g in gateways.lista():
             gid = g["id"]
-            if gid not in _SIMPLES:
+            if gid not in _CFG:
                 continue
             if g["ativo"]:
                 estado = "Ativo agora"
@@ -122,7 +158,7 @@ def registrar(client: discord.Client, bot_modulo) -> None:
         estado = "configurado" if gateways.configurado() else "ainda não configurado"
         await interaction.response.send_message(
             f"Gateway ativo: **{atual}** ({estado}).\n"
-            "Escolha abaixo para configurar o token:",
+            "Escolha abaixo para configurar:",
             view=_View(interaction.user.id),
             ephemeral=True,
         )
