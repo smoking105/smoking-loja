@@ -1,0 +1,6 @@
+discord.py>=2.4
+python-dotenv
+certifi
+pillow
+numpy
+qrcode
