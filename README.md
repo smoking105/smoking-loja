@@ -10,9 +10,9 @@ conta, a sua loja e o seu gateway de pagamento.
    `.../archive/refs/heads/main.zip`).
 2. No Discloud, suba a pasta e configure as **variáveis** abaixo (painel do Discloud).
 3. Quando o bot subir, configure pelo Discord (só o dono):
-   - `/painel` — preços e **taxas** da loja
-   - `/gateway` — escolhe e configura o **gateway de pagamento**
-   - `/prioridade` — liga/desliga a **entrega prioritária**
+   - `/painel`: preços e **taxas** da loja
+   - `/gateway`: escolhe e configura o **gateway de pagamento**
+   - `/prioridade`: liga/desliga a **entrega prioritária**
 
 ## Variáveis (no painel do Discloud)
 
@@ -58,6 +58,6 @@ Faça backup pelo Discloud de vez em quando.
 
 ## O que este bot NÃO faz
 
-Não controla contas, não usa instâncias e não faz login por navegador — isso tudo
+Não controla contas, não usa instâncias e não faz login por navegador. Isso tudo
 é do Smoking Delivery, pela API. Aqui é só a sua loja, a cobrança e o pedido de
 entrega.

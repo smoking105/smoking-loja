@@ -1171,19 +1171,21 @@ async def on_ready() -> None:
     )
     await _carregar_emojis()
     await loja_discord.iniciar()
-    import atendimento
-    import divulgacao
+    if os.environ.get("MODO_CLIENTE", "0").strip() != "1":
+        import atendimento
+        import divulgacao
 
-    await divulgacao.iniciar(client)
-    await atendimento.iniciar(client)
+        await divulgacao.iniciar(client)
+        await atendimento.iniciar(client)
     await _subir_painel()
 
 
 @client.event
 async def on_message(message: discord.Message) -> None:
-    import atendimento
+    if os.environ.get("MODO_CLIENTE", "0").strip() != "1":
+        import atendimento
 
-    await atendimento.tratar(message)
+        await atendimento.tratar(message)
     await client.process_commands(message)
 
 
