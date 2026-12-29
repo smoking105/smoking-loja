@@ -6,13 +6,25 @@ conta, a sua loja e o seu gateway de pagamento.
 
 ## Como usar (Discloud)
 
-1. Baixe este projeto: botão **Code → Download ZIP** (ou o link direto
-   `.../archive/refs/heads/main.zip`).
-2. No Discloud, suba a pasta e configure as **variáveis** abaixo (painel do Discloud).
+**Baixe o arquivo pronto `SmokingLoja.zip` da última versão:**
+
+> https://github.com/smoking105/smoking-loja/releases/latest/download/SmokingLoja.zip
+
+> ⚠️ **NÃO use o botão verde "Code → Download ZIP".** Ele embrulha tudo numa
+> subpasta e o Discloud recusa com "discloud.config não encontrado". Use sempre o
+> `SmokingLoja.zip` da Release (link acima).
+
+1. Baixe o `SmokingLoja.zip` pelo link acima.
+2. No Discloud, suba esse `.zip` **sem descompactar** e configure as **variáveis**
+   abaixo (painel do Discloud).
 3. Quando o bot subir, configure pelo Discord (só o dono):
    - `/painel`: preços e **taxas** da loja
    - `/gateway`: escolhe e configura o **gateway de pagamento**
    - `/prioridade`: liga/desliga a **entrega prioritária**
+
+> **Alternativa sem zip:** se o repositório for seu, no painel do Discloud clique em
+> **+ Upload → GitHub**, escolha o repositório e a branch. O Discloud puxa direto
+> (o `discloud.config` já fica na raiz), sem precisar baixar nada.
 
 ## Variáveis (no painel do Discloud)
 
