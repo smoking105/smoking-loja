@@ -16,7 +16,6 @@ from io import BytesIO
 from pathlib import Path
 from typing import Callable
 
-import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 FONTES = Path(__file__).resolve().parent / "fontes"
@@ -228,6 +227,9 @@ def caber(texto: str, familia: str, peso: int, tamanho: int, maximo: float, mini
 # ---------------------------------------------------------------- formas e cores
 
 
+_TONS = 4096  # passos do degradê: mais que os 256 de cada cor, para não aparecer faixa
+
+
 def _degrade_linear(tamanho, paradas, caixa=None, horizontal=False, diagonal=False) -> Image.Image:
     """Degradê. Com caixa, devolve só esse retângulo (o resto era mascarado)."""
     largura, altura = tamanho
@@ -239,23 +241,23 @@ def _degrade_linear(tamanho, paradas, caixa=None, horizontal=False, diagonal=Fal
         x1 = min(largura, max(x0 + 1, x1))
         y1 = min(altura, max(y0 + 1, y1))
     w, h = x1 - x0, y1 - y0
-    xs = np.arange(x0, x1, dtype=np.float32)
-    ys = np.arange(y0, y1, dtype=np.float32)
+    # Uma tira com todas as cores do degradê, esticada na direção pedida. Só com o Pillow:
+    # o numpy fazia o Discloud instalar um pacote que não existe mais e o build falhava.
+    tira = Image.new("RGBA", (_TONS, 1), (0, 0, 0, 255))
+    pontos = tira.load()
+    for i in range(_TONS):
+        t = i / (_TONS - 1)
+        for (p0, c0), (p1, c1) in zip(paradas, paradas[1:]):
+            if p0 <= t <= p1:
+                k = (t - p0) / max(1e-6, p1 - p0)
+                pontos[i, 0] = (*(int(a * (1 - k) + b * k) for a, b in zip(c0, c1)), 255)
     if diagonal:
-        t = ((xs[None, :] - x0) / max(1, x1 - x0) + (ys[:, None] - y0) / max(1, y1 - y0)) / 2
+        dx, dy = _TONS / (2 * w), _TONS / (2 * h)
     elif horizontal:
-        t = np.repeat(((xs - x0) / max(1, x1 - x0))[None, :], h, axis=0)
+        dx, dy = _TONS / w, 0.0
     else:
-        t = np.repeat(((ys - y0) / max(1, y1 - y0))[:, None], w, axis=1)
-    t = np.clip(t, 0, 1)
-    saida = np.zeros((h, w, 3), dtype=np.float32)
-    for (p0, c0), (p1, c1) in zip(paradas, paradas[1:]):
-        trecho = (t >= p0) & (t <= p1)
-        k = ((t - p0) / max(1e-6, p1 - p0))[..., None]
-        mistura = np.array(c0, np.float32) * (1 - k) + np.array(c1, np.float32) * k
-        saida = np.where(trecho[..., None], mistura, saida)
-    alfa = np.full((h, w, 1), 255, np.float32)
-    return Image.fromarray(np.concatenate([saida, alfa], axis=2).astype(np.uint8), "RGBA")
+        dx, dy = 0.0, _TONS / h
+    return tira.transform((w, h), Image.Transform.AFFINE, (dx, dy, 0, 0, 0, 0.5), Image.Resampling.NEAREST)
 
 
 def _s(v: float) -> int:
@@ -309,10 +311,14 @@ def _fundo_pronto(w: int, h: int, brilhos: tuple, semente: int, tom: int) -> Ima
     W, H = w * SS, h * SS
     img = _degrade_linear((W, H), ((0, pal.fundo_a), (1, pal.fundo_b)), diagonal=True)
     for fx, fy, raio in brilhos:
-        ys, xs = np.mgrid[0:H, 0:W].astype(np.float32)
-        d = np.sqrt((xs - fx * W) ** 2 + (ys - fy * H) ** 2) / (raio * SS)
-        alfa = (np.clip(1 - d, 0, 1) ** 1.6 * 0.35 * 255).astype(np.uint8)
-        img.paste(Image.new("RGBA", (W, H), (*pal.roxo, 255)), (0, 0), Image.fromarray(alfa, "L"))
+        # Um círculo por nível de brilho, do maior (apagado) para o menor (forte).
+        alfa = Image.new("L", (W, H), 0)
+        circulo = ImageDraw.Draw(alfa)
+        cx, cy, teto = fx * W, fy * H, 0.35 * 255
+        for nivel in range(1, int(teto) + 1):
+            r = (1 - (nivel / teto) ** (1 / 1.6)) * raio * SS
+            circulo.ellipse((cx - r, cy - r, cx + r, cy + r), fill=nivel)
+        img.paste(Image.new("RGBA", (W, H), (*pal.roxo, 255)), (0, 0), alfa)
     grade = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     g = ImageDraw.Draw(grade)
     for x in range(0, W, 40 * SS):

@@ -60,13 +60,15 @@ cada um, se preferir configurar direto no Discloud:
 O Banco Inter precisa de um **certificado em arquivo**: suba o arquivo junto e
 aponte `INTER_CERT`/`INTER_KEY` pra ele (o resto o `/gateway` configura).
 
-O `discloud.config` já vem pronto (`TYPE=bot`, `MAIN=bot.py`, Python 3.12, RAM 512 MB).
+O `discloud.config` já vem pronto (`TYPE=bot`, `MAIN=Dockerfile`, RAM 512 MB). O `Dockerfile`
+que vem no zip instala tudo. Se o Discloud perguntar o arquivo principal, escolha
+**Dockerfile**, não `bot.py`.
 
 ## Atualizações (não perca dados)
 
-O que você **não** reenvia continua no servidor. Da segunda vez em diante, não
-suba o `.env` nem a pasta `dados/` (o `.discloudignore` já cuida do `.env`).
-Faça backup pelo Discloud de vez em quando.
+Preços, pedidos, saldo e o gateway ficam na pasta `/home/discloud`, que o Discloud mantém ao
+reiniciar e ao atualizar. Para atualizar, suba o `SmokingLoja.zip` novo **no mesmo app**. Se
+você apagar o app, os dados vão junto. Faça backup pelo Discloud de vez em quando.
 
 ## O que este bot NÃO faz
 
