@@ -89,6 +89,11 @@ class Pedido:
     topico_id: int = 0  # tópico do servidor onde a compra é atendida
     cupom: str = ""
     desconto_centavos: int = 0
+    # Gravados na criação: mudar o cupom ou a porcentagem depois não mexe em venda já feita.
+    divulgador_id: int = 0
+    comissao_base: int = 0  # Robux menos o desconto, sem a taxa do PIX
+    comissao_centavos: int = 0
+    comissao_avisada: bool = False
 
     @property
     def qr_png(self) -> bytes:
@@ -159,6 +164,10 @@ class Cupom:
     limite: int | None
     expira: float = 0
     ativo: bool = True
+    criado: float = 0
+    por_cliente: int | None = None  # quantas vezes a mesma pessoa pode usar
+    divulgador_id: int = 0
+    comissao_pontos: int | None = None  # None = a porcentagem do divulgador
 
     @property
     def percentual(self) -> str:
@@ -183,22 +192,40 @@ def _salvar_cupons(cupons: dict[str, Cupom]) -> None:
     temporario.replace(CUPONS)
 
 
+def _pontos_do_desconto(percentual: Decimal | float, divulgador_id: int) -> int:
+    pontos = Decimal(str(percentual)) * 100
+    if pontos.is_finite() and pontos == 0 and divulgador_id:
+        return 0  # código que só marca de quem veio a venda
+    if not pontos.is_finite() or not 1 <= pontos <= 9999 or pontos != int(pontos):
+        raise EnvioErro(
+            "Informe um desconto de 0,01% a 99,99%, com até duas casas decimais. "
+            "Desconto 0 só vale em cupom de divulgador."
+        )
+    return int(pontos)
+
+
+def _conferir_limites(usos: int | None, dias: int | None, por_cliente: int | None) -> None:
+    if any(n is not None and n < 1 for n in (usos, dias, por_cliente)):
+        raise EnvioErro("A quantidade de usos e a validade devem ser maiores que zero.")
+
+
 def criar_cupom(
     codigo: str, percentual: Decimal | float, usos: int | None = None, dias: int | None = None,
+    *, por_cliente: int | None = None, divulgador_id: int = 0,
 ) -> Cupom:
     codigo = codigo.strip().upper()
     if not re.fullmatch(r"[A-Z0-9][A-Z0-9_-]{1,31}", codigo):
         raise EnvioErro("Use de 2 a 32 letras sem acento, números, hífens ou sublinhados. Comece com letra ou número.")
-    pontos = Decimal(str(percentual)) * 100
-    if not pontos.is_finite() or not 1 <= pontos <= 9999 or pontos != int(pontos):
-        raise EnvioErro("Informe um desconto de 0,01% a 99,99%, com até duas casas decimais.")
-    if (usos is not None and usos < 1) or (dias is not None and dias < 1):
-        raise EnvioErro("A quantidade de usos e a validade devem ser maiores que zero.")
+    pontos = _pontos_do_desconto(percentual, divulgador_id)
+    _conferir_limites(usos, dias, por_cliente)
     with _trava:
         cupons = _ler_cupons()
         if codigo in cupons:
             raise EnvioErro("Já existe um cupom com esse código.")
-        cupom = Cupom(codigo, int(pontos), usos, time.time() + dias * 86400 if dias else 0)
+        cupom = Cupom(
+            codigo, pontos, usos, time.time() + dias * 86400 if dias else 0,
+            criado=time.time(), por_cliente=por_cliente, divulgador_id=int(divulgador_id),
+        )
         cupons[codigo] = cupom
         _salvar_cupons(cupons)
         return cupom
@@ -215,10 +242,105 @@ def definir_cupom_ativo(codigo: str, ativo: bool) -> Cupom:
         return cupom
 
 
+def obter_cupom(codigo: str) -> Cupom | None:
+    with _trava:
+        return _ler_cupons().get(codigo.strip().upper())
+
+
+def _mudar_cupom(codigo: str, mudar) -> Cupom:
+    with _trava:
+        cupons = _ler_cupons()
+        cupom = cupons.get(codigo.strip().upper())
+        if cupom is None:
+            raise EnvioErro("Cupom não encontrado.")
+        mudar(cupom)
+        _salvar_cupons(cupons)
+        return cupom
+
+
+def editar_cupom(
+    codigo: str, percentual: Decimal | float, usos: int | None, dias: int | None, por_cliente: int | None,
+    *, manter_validade: bool = False,
+) -> Cupom:
+    """Vale para os próximos pedidos. `dias` conta a partir de agora."""
+    _conferir_limites(usos, dias, por_cliente)
+
+    def mudar(cupom: Cupom) -> None:
+        cupom.pontos = _pontos_do_desconto(percentual, cupom.divulgador_id)
+        cupom.limite, cupom.por_cliente = usos, por_cliente
+        if not manter_validade:
+            cupom.expira = time.time() + dias * 86400 if dias else 0
+
+    return _mudar_cupom(codigo, mudar)
+
+
+def vincular_cupom(codigo: str, divulgador_id: int) -> Cupom:
+    """Liga o cupom a um divulgador (0 = nenhum). Venda antiga continua como estava."""
+
+    def mudar(cupom: Cupom) -> None:
+        if not divulgador_id and not cupom.pontos:
+            raise EnvioErro("Esse cupom tem desconto 0. Coloque um desconto antes de tirar o divulgador.")
+        if cupom.divulgador_id != int(divulgador_id):
+            cupom.comissao_pontos = None
+        cupom.divulgador_id = int(divulgador_id)
+
+    return _mudar_cupom(codigo, mudar)
+
+
+def comissao_do_cupom(codigo: str, pontos: int | None) -> Cupom:
+    """Porcentagem só deste cupom. None volta para a do divulgador."""
+    return _mudar_cupom(codigo, lambda cupom: setattr(cupom, "comissao_pontos", pontos))
+
+
+def apagar_cupom(codigo: str) -> None:
+    """Some da lista. Os pedidos e as comissões já feitos com ele continuam."""
+    with _trava:
+        cupons = _ler_cupons()
+        if cupons.pop(codigo.strip().upper(), None) is None:
+            raise EnvioErro("Cupom não encontrado.")
+        _salvar_cupons(cupons)
+
+
+def _pedidos_do_cupom(cupom: Cupom) -> list[Pedido]:
+    # Código apagado e criado de novo começa do zero.
+    return [p for p in _carregar().values() if p.cupom == cupom.codigo and p.criado >= cupom.criado]
+
+
+def numeros_do_cupom(codigo: str) -> dict:
+    """Pedidos pagos, clientes, total pago (com a taxa do PIX), descontos e comissões do cupom."""
+    with _trava:
+        cupom = _ler_cupons().get(codigo)
+        pagos = [p for p in _pedidos_do_cupom(cupom) if p.pago_em] if cupom else []
+    return {
+        "pagos": len(pagos),
+        "clientes": len({p.cliente_id for p in pagos}),
+        "vendido": sum(p.valor_centavos for p in pagos),
+        "desconto": sum(p.desconto_centavos for p in pagos),
+        "comissao": sum(p.comissao_centavos for p in pagos),
+    }
+
+
+def _comissao(cupom: Cupom | None, cliente_id: int, base: int) -> dict:
+    """Campos de comissão do pedido. Quem compra com o próprio cupom só leva o desconto."""
+    if cupom is None or not cupom.divulgador_id or cupom.divulgador_id == cliente_id:
+        return {}
+    import comissoes
+
+    pontos = comissoes.pontos_do_cupom(cupom)
+    if not pontos:
+        return {}
+    return {
+        "divulgador_id": cupom.divulgador_id,
+        "comissao_base": base,
+        "comissao_centavos": (base * pontos + 5000) // 10000,
+    }
+
+
 def _contar_cupons() -> dict[str, tuple[int, int]]:
     contagem = {}
+    criados = {c.codigo: c.criado for c in _ler_cupons().values()}
     for pedido in _carregar().values():
-        if pedido.cupom:
+        if pedido.cupom and pedido.criado >= criados.get(pedido.cupom, 0):
             usados, reservas = contagem.get(pedido.cupom, (0, 0))
             if pedido.pago_em:
                 usados += 1
@@ -234,7 +356,7 @@ def listar_cupons() -> list[tuple[Cupom, int, int]]:
         return [(cupom, *contagem.get(cupom.codigo, (0, 0))) for cupom in _ler_cupons().values()]
 
 
-def conferir_cupom(codigo: str) -> Cupom:
+def conferir_cupom(codigo: str, cliente_id: int = 0) -> Cupom:
     with _trava:
         cupom = _ler_cupons().get(codigo.strip().upper())
         if cupom is None or not cupom.ativo:
@@ -245,6 +367,15 @@ def conferir_cupom(codigo: str) -> Cupom:
             usados, reservas = _contar_cupons().get(cupom.codigo, (0, 0))
             if usados + reservas >= cupom.limite:
                 raise EnvioErro("Esse cupom está sem usos disponíveis.")
+        if cupom.por_cliente is not None and cliente_id:
+            meus = [p for p in _pedidos_do_cupom(cupom) if p.cliente_id == cliente_id]
+            pagos = sum(1 for p in meus if p.pago_em)
+            # PIX cancelado ou vencido ainda pode ser pago por 24 h: segura a vez.
+            abertos = sum(1 for p in meus if not p.pago_em and (p.estado == "aguardando" or precisa_vigiar(p)))
+            if pagos >= cupom.por_cliente:
+                raise EnvioErro("Você já usou esse cupom o máximo de vezes.")
+            if pagos + abertos >= cupom.por_cliente:
+                raise EnvioErro("Você tem um PIX recente com esse cupom. Pague esse PIX, ou o cupom libera em até 24 horas.")
         return cupom
 
 
@@ -467,9 +598,9 @@ def criar_pedido(
         motivo = validar_carrinho(itens, estoque_total=estoque_total)
         if motivo:
             raise EnvioErro(motivo)
-        aplicado = conferir_cupom(cupom) if cupom else None
-        total, k, _subtotal, _taxa, valor, desconto = orcamento_com_cupom(itens, aplicado)
-        if aplicado and not desconto:
+        aplicado = conferir_cupom(cupom, cliente_id) if cupom else None
+        total, k, subtotal, _taxa, valor, desconto = orcamento_com_cupom(itens, aplicado)
+        if aplicado and aplicado.pontos and not desconto:
             raise EnvioErro("O valor do carrinho é baixo demais para esse desconto.")
         pedido = Pedido(
             id="SS-" + secrets.token_hex(3).upper(),
@@ -484,6 +615,7 @@ def criar_pedido(
             expira=time.time() + PRAZO_PAGAMENTO,
             cupom=aplicado.codigo if aplicado else "",
             desconto_centavos=desconto,
+            **_comissao(aplicado, cliente_id, subtotal - desconto),
         )
         _carregar()[pedido.id] = pedido  # reserva já conta a partir daqui
     try:
@@ -521,9 +653,9 @@ def criar_pedido_com_saldo(
         motivo = validar_carrinho(itens, estoque_total=estoque_total)
         if motivo:
             raise EnvioErro(motivo)
-        aplicado = conferir_cupom(cupom) if cupom else None
+        aplicado = conferir_cupom(cupom, cliente_id) if cupom else None
         total, k, subtotal, _taxa, _valor, desconto = orcamento_com_cupom(itens, aplicado)
-        if aplicado and not desconto:
+        if aplicado and aplicado.pontos and not desconto:
             raise EnvioErro("O valor do carrinho é baixo demais para esse desconto.")
         subtotal -= desconto
         pedido = Pedido(
@@ -541,6 +673,7 @@ def criar_pedido_com_saldo(
             observacao="Pago com saldo.",
             cupom=aplicado.codigo if aplicado else "",
             desconto_centavos=desconto,
+            **_comissao(aplicado, cliente_id, subtotal),
         )
         # debita antes de existir o pedido: sem saldo, nada é reservado
         saldo.debitar(cliente_id, subtotal, f"Pedido {pedido.id} ({total} Robux)", ref=f"pedido:{pedido.id}")

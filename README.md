@@ -64,6 +64,29 @@ O `discloud.config` já vem pronto (`TYPE=bot`, `MAIN=Dockerfile`, RAM 512 MB). 
 que vem no zip instala tudo. Se o Discloud perguntar o arquivo principal, escolha
 **Dockerfile**, não `bot.py`.
 
+## Cupons e divulgadores
+
+Tudo pelo Discord, sem mexer em arquivo.
+
+**Dono, no `/painel`:**
+- **Cupons**: criar, editar, ativar, desativar e apagar. Dá para limitar o total de usos, os usos por
+  pessoa e a validade, e ver quanto cada cupom vendeu.
+- **Divulgadores**: adicionar a pessoa, escolher a comissão dela, criar o cupom dela e ver as vendas.
+  Também dá para dar bônus, descontar uma venda devolvida, pausar e remover.
+- **Divulgadores > Saques**: quem pediu, quanto e a chave PIX. Você faz o PIX no seu banco e clica em
+  **Já paguei**. O bot não envia PIX sozinho.
+- **Divulgadores > Configurar**: comissão padrão (começa em 10%) e saque mínimo (começa em R$ 10,00).
+
+**Divulgador, no `/comissao`:** cupons, vendas, quanto tem para receber, histórico, saque por PIX e uso
+da comissão como saldo na loja.
+
+**Como a comissão é calculada:** sobre o valor já com o desconto, sem a taxa do PIX. Ela aparece como
+**a liberar** quando o cliente paga e fica **disponível** quando o pedido é entregue. Compra com o próprio
+cupom ganha o desconto, mas não gera comissão. Cupom que já existia continua igual: para pagar comissão
+nele, abra o cupom e escolha o divulgador. Vale para as vendas dali em diante.
+
+> Depois de atualizar para a v1.2, não volte para uma versão anterior: ela não lê os pedidos novos.
+
 ## Atualizações (não perca dados)
 
 Preços, pedidos, saldo e o gateway ficam na pasta `/home/discloud`, que o Discloud mantém ao

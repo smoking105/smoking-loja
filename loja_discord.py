@@ -230,12 +230,12 @@ async def _tela_carrinho(uid: int, aviso: str = "") -> tuple[discord.ui.LayoutVi
     erro_cupom = ""
     if codigo:
         try:
-            cupom = await asyncio.to_thread(loja.conferir_cupom, codigo)
+            cupom = await asyncio.to_thread(loja.conferir_cupom, codigo, uid)
         except EnvioErro as exc:
             erro_cupom = str(exc)
     orcamento = loja.orcamento_com_cupom(itens, cupom)
     total, k, _subtotal, taxa, valor, desconto = orcamento
-    if cupom and itens and not desconto:
+    if cupom and cupom.pontos and itens and not desconto:
         erro_cupom = "O valor do carrinho é baixo demais para esse desconto."
     estoque = await asyncio.to_thread(loja.disponivel)
     motivo = await asyncio.to_thread(loja.validar_carrinho, itens) if itens else None
@@ -266,6 +266,8 @@ class TelaCarrinho(discord.ui.LayoutView):
             linhas.append(aviso)
         if itens:
             texto_desconto = f"− {precos.reais(desconto / 100)} do cupom `{codigo}` " if desconto else ""
+            if codigo and not desconto and not erro_cupom:
+                linhas.append(f"-# {m('loja_presente')} Cupom `{codigo}` aplicado.")
             formula = precos.texto_taxa()
             detalhe = f" ({formula})" if precos.carregar().taxa_pix_modo != "fixo" else ""
             linhas.append(
@@ -551,13 +553,13 @@ class ModalCupom(discord.ui.Modal, title="Aplicar cupom"):
             return
         await interaction.response.defer()
         try:
-            cupom = await asyncio.to_thread(loja.conferir_cupom, self.codigo.value)
+            cupom = await asyncio.to_thread(loja.conferir_cupom, self.codigo.value, self.tela.uid)
         except EnvioErro as exc:
             return await self.tela._redesenhar(interaction, str(exc))
         if not _carrinhos.get(self.tela.uid) or self.tela.uid in _pagando:
             return await interaction.followup.send("Abra o carrinho para aplicar o cupom.", ephemeral=True)
         _cupons_carrinho[self.tela.uid] = cupom.codigo
-        await self.tela._redesenhar(interaction, f"Cupom `{cupom.codigo}` aplicado ({cupom.percentual}).")
+        await self.tela._redesenhar(interaction, f"Cupom `{cupom.codigo}` aplicado" + (f" ({cupom.percentual})." if cupom.pontos else "."))
 
 
 class ModalListaContas(discord.ui.Modal, title="Adicionar contas em lista"):
@@ -979,6 +981,11 @@ def _adiantar_entrega(pedido: loja.Pedido) -> None:
         asyncio.get_running_loop().run_in_executor(None, entrega_api.adiantar, pedido.itens[0].falta)
 
 
+def _texto_cupom(pedido: loja.Pedido) -> str:
+    desconto = f" · desconto de {precos.reais(pedido.desconto_centavos / 100)}" if pedido.desconto_centavos else ""
+    return f"Cupom `{pedido.cupom}`{desconto}"
+
+
 async def _tela_pix(pedido: loja.Pedido) -> tuple[discord.ui.LayoutView, discord.File]:
     import imagens
 
@@ -994,8 +1001,7 @@ async def _tela_pix(pedido: loja.Pedido) -> tuple[discord.ui.LayoutView, discord
     caixa.add_item(galeria)
     contas = ", ".join(f"`@{i.usuario}` ({_q(i.quantidade)})" for i in pedido.itens)
     desconto = (
-        f"-# Cupom `{pedido.cupom}` · desconto de {precos.reais(pedido.desconto_centavos / 100)}\n"
-        if pedido.cupom else ""
+        f"-# {_texto_cupom(pedido)}\n" if pedido.cupom else ""
     )
     caixa.add_item(
         discord.ui.TextDisplay(
@@ -1060,7 +1066,7 @@ async def _tela_pedido(pedido: loja.Pedido) -> tuple[discord.ui.LayoutView, list
         }[item.estado]
         linhas.append(f"{m(ESTADO_ITEM[item.estado])} `@{item.usuario}` · {_q(item.quantidade)} Robux · {texto}")
     if pedido.cupom:
-        linhas.append(f"-# Cupom `{pedido.cupom}` · desconto de {precos.reais(pedido.desconto_centavos / 100)}")
+        linhas.append(f"-# {_texto_cupom(pedido)}")
     provas = _caminhos_comprovante(pedido)
     na_carteira = _na_carteira(pedido)
     if na_carteira:
@@ -1613,6 +1619,10 @@ async def _vigiar() -> None:
         except Exception:
             log.exception("Saldo: erro na vigia dos depósitos.")
         try:
+            await _painel().divulgador_discord.avisar_vendas()
+        except Exception:
+            log.exception("Comissão: erro ao avisar os divulgadores.")
+        try:
             if time.time() - _limpeza_topico["quando"] >= _LIMPEZA_TOPICO:
                 _limpeza_topico["quando"] = time.time()
                 await _limpar_topicos_inativos()
@@ -1924,4 +1934,8 @@ async def iniciar() -> None:
             await _atualizar_cliente(pedido, dm=True)
     if not gateways.configurado():
         log.info("Loja: nenhum gateway de pagamento configurado; a loja abre mas não gera PIX.")
+    try:
+        await asyncio.to_thread(_painel().divulgador_discord.comissoes.retomar)
+    except Exception:  # a vigia dos PIX precisa ligar de qualquer jeito
+        log.exception("Comissão: não consegui terminar um saque para a carteira. Tento de novo ao reiniciar.")
     _vigia = asyncio.get_running_loop().create_task(_vigiar())

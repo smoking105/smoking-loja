@@ -11,11 +11,11 @@ import asyncio
 import io
 import logging
 import time
-from decimal import Decimal, InvalidOperation
 
 import discord
 from discord import app_commands
 
+import divulgador_discord
 import feedback
 import loja
 import personalizar
@@ -272,6 +272,10 @@ class TelaSaldo(discord.ui.LayoutView):
             ajustar = discord.ui.Button(label="Ajustar saldo", style=discord.ButtonStyle.primary, emoji=m("loja_calc"))
             ajustar.callback = self._ajustar
             linha.add_item(ajustar)
+        if cliente_id == dono_da_tela and divulgador_discord.eh_divulgador(cliente_id):
+            comissao = discord.ui.Button(label="Minhas comissões", style=discord.ButtonStyle.secondary, emoji=m("loja_presente"))
+            comissao.callback = divulgador_discord.abrir
+            linha.add_item(comissao)
         self.admin = admin
         caixa.add_item(linha)
         self.add_item(caixa)
@@ -560,19 +564,21 @@ SECOES = (
     ("saldo", "Saldo", "loja_dinheiro"),
     ("precos", "Preços", "loja_calc"),
     ("cupons", "Cupons", "loja_presente"),
+    ("divulgadores", "Divulgadores", "loja_pessoa"),
     ("avisos", "Aviso de compra", "loja_sacola"),
     ("feedback", "Feedback", "loja_ok"),
 )
 
 
-class Painel(discord.ui.LayoutView):
+class Painel(divulgador_discord.Secoes, discord.ui.LayoutView):
     """Painel do dono. Cada seção redesenha a mesma mensagem."""
 
     def __init__(self, dono: int, guild: discord.Guild | None, secao: str = "inicio",
-                 aviso: str = "", mensagem: str = "pago", pagina_cupons: int = 0) -> None:
+                 aviso: str = "", mensagem: str = "pago", pagina: int = 0, alvo: str = "") -> None:
         super().__init__(timeout=1800)
         self.dono, self.guild, self.secao, self.mensagem = dono, guild, secao, mensagem
-        self.pagina_cupons = pagina_cupons
+        self.pagina, self.alvo = pagina, alvo  # página da lista; cupom ou divulgador aberto
+        ativa = divulgador_discord.SECAO_MAE.get(secao, secao)
         caixa = discord.ui.Container(accent_colour=personalizar.cor("principal"))
         if aviso:
             caixa.add_item(discord.ui.TextDisplay(aviso))
@@ -583,7 +589,7 @@ class Painel(discord.ui.LayoutView):
             for chave, rotulo, emoji in secoes:
                 botao = discord.ui.Button(
                     label=rotulo, emoji=m(emoji),
-                    style=discord.ButtonStyle.primary if chave == secao else discord.ButtonStyle.secondary,
+                    style=discord.ButtonStyle.primary if chave == ativa else discord.ButtonStyle.secondary,
                 )
                 botao.callback = self._ir(chave)
                 navegar.add_item(botao)
@@ -596,14 +602,16 @@ class Painel(discord.ui.LayoutView):
             return False
         return True
 
-    def _novo(self, secao: str | None = None, aviso: str = "", mensagem: str | None = None) -> "Painel":
+    def _novo(self, secao: str | None = None, aviso: str = "", mensagem: str | None = None,
+              alvo: str | None = None, pagina: int | None = None) -> "Painel":
         return Painel(
-            self.dono, self.guild, secao or self.secao, aviso, mensagem or self.mensagem, self.pagina_cupons,
+            self.dono, self.guild, secao or self.secao, aviso, mensagem or self.mensagem,
+            self.pagina if pagina is None else pagina, self.alvo if alvo is None else alvo,
         )
 
     def _ir(self, secao: str):
         async def acao(interaction: discord.Interaction) -> None:
-            await interaction.response.edit_message(view=self._novo(secao))
+            await interaction.response.edit_message(view=self._novo(secao, alvo="", pagina=0))
 
         return acao
 
@@ -612,67 +620,6 @@ class Painel(discord.ui.LayoutView):
         botao = discord.ui.Button(label=rotulo, emoji=m(emoji) if emoji else None, style=estilo, disabled=desligado)
         botao.callback = callback
         return botao
-
-    def _secao_cupons(self, caixa: discord.ui.Container) -> None:
-        cupons = list(reversed(loja.listar_cupons()))
-        por_pagina = 5
-        paginas = max(1, (len(cupons) + por_pagina - 1) // por_pagina)
-        self.pagina_cupons = min(self.pagina_cupons, paginas - 1)
-        inicio = self.pagina_cupons * por_pagina
-        caixa.add_item(discord.ui.TextDisplay("## Cupons"))
-        if not cupons:
-            caixa.add_item(discord.ui.TextDisplay("Nenhum cupom criado."))
-        agora = time.time()
-        for cupom, usados, reservados in cupons[inicio:inicio + por_pagina]:
-            uso = f"{usados} usados · ilimitado" if cupom.limite is None else f"{usados}/{cupom.limite} usados"
-            if reservados:
-                uso += f" · {reservados} reservados"
-            validade = f" · vence <t:{int(cupom.expira)}:d>" if cupom.expira else ""
-            if not cupom.ativo:
-                estado = "Desativado"
-            elif cupom.expira and cupom.expira <= agora:
-                estado = "Expirado"
-            elif cupom.limite is not None and usados + reservados >= cupom.limite:
-                estado = "Sem usos livres"
-            else:
-                estado = "Ativo"
-            alternar = self._botao(
-                "Desativar" if cupom.ativo else "Ativar", "", discord.ButtonStyle.secondary,
-                self._alternar_cupom(cupom),
-            )
-            caixa.add_item(discord.ui.Section(
-                f"**`{cupom.codigo}` · {cupom.percentual}**\n-# {estado} · {uso}{validade}", accessory=alternar,
-            ))
-        linha = discord.ui.ActionRow()
-        linha.add_item(self._botao("Criar cupom", "", discord.ButtonStyle.primary, self._criar_cupom))
-        if paginas > 1:
-            linha.add_item(self._botao(
-                "Anterior", "", discord.ButtonStyle.secondary, self._pagina_cupons(-1), self.pagina_cupons == 0,
-            ))
-            linha.add_item(self._botao(
-                "Próxima", "", discord.ButtonStyle.secondary, self._pagina_cupons(1),
-                self.pagina_cupons == paginas - 1,
-            ))
-            caixa.add_item(discord.ui.TextDisplay(f"-# Página {self.pagina_cupons + 1} de {paginas}"))
-        caixa.add_item(linha)
-
-    def _pagina_cupons(self, delta: int):
-        async def acao(interaction: discord.Interaction) -> None:
-            self.pagina_cupons = max(0, self.pagina_cupons + delta)
-            await interaction.response.edit_message(view=self._novo())
-
-        return acao
-
-    def _alternar_cupom(self, cupom: loja.Cupom):
-        async def acao(interaction: discord.Interaction) -> None:
-            await interaction.response.defer()
-            await asyncio.to_thread(loja.definir_cupom_ativo, cupom.codigo, not cupom.ativo)
-            await interaction.edit_original_response(view=self._novo())
-
-        return acao
-
-    async def _criar_cupom(self, interaction: discord.Interaction) -> None:
-        await interaction.response.send_modal(ModalCriarCupom(self))
 
     # ---------------- início
 
@@ -1209,37 +1156,6 @@ class Painel(discord.ui.LayoutView):
         await interaction.response.send_modal(ModalLimites(self))
 
 
-class ModalCriarCupom(discord.ui.Modal, title="Criar cupom"):
-    codigo = discord.ui.TextInput(label="Código", placeholder="PROMO10", min_length=2, max_length=32)
-    desconto = discord.ui.TextInput(label="Desconto (%)", placeholder="Ex.: 10 ou 12,5", max_length=5)
-    usos = discord.ui.TextInput(label="Limite de usos", placeholder="Em branco para ilimitado", required=False, max_length=7)
-    dias = discord.ui.TextInput(label="Validade em dias", placeholder="Em branco para não expirar", required=False, max_length=4)
-
-    def __init__(self, painel: Painel) -> None:
-        super().__init__()
-        self.painel = painel
-
-    async def on_submit(self, interaction: discord.Interaction) -> None:
-        if not await self.painel.interaction_check(interaction):
-            return
-        try:
-            percentual = Decimal(self.desconto.value.strip().replace(",", "."))
-            usos = int(self.usos.value) if self.usos.value.strip() else None
-            dias = int(self.dias.value) if self.dias.value.strip() else None
-        except (InvalidOperation, ValueError):
-            return await interaction.response.send_message(
-                "Use um número no desconto e números inteiros nos usos e na validade.", ephemeral=True,
-            )
-        await interaction.response.defer()
-        try:
-            cupom = await asyncio.to_thread(loja.criar_cupom, self.codigo.value, percentual, usos, dias)
-        except EnvioErro as exc:
-            return await interaction.followup.send(str(exc), ephemeral=True)
-        await interaction.edit_original_response(view=Painel(
-            self.painel.dono, self.painel.guild, "cupons", aviso=f"Cupom `{cupom.codigo}` criado.",
-        ))
-
-
 class ModalCores(discord.ui.Modal, title="Cores (código hex)"):
     def __init__(self, painel: Painel, chaves: tuple[str, ...]) -> None:
         super().__init__()
@@ -1505,6 +1421,12 @@ def registrar(client: discord.Client, bot_modulo) -> None:
             return await interaction.response.send_message("Só o dono da loja pode usar.", ephemeral=True)
         guild = interaction.guild if interaction.guild and _client.get_guild(interaction.guild.id) else None
         await interaction.response.send_message(view=Painel(interaction.user.id, guild), ephemeral=True)
+
+    @arvore.command(name="comissao", description="(Divulgador) Seus cupons, vendas, comissão e saque")
+    @app_commands.allowed_installs(guilds=True, users=True)
+    @app_commands.allowed_contexts(**todos)
+    async def comissao(interaction: discord.Interaction) -> None:
+        await divulgador_discord.abrir(interaction)
 
     @arvore.command(name="saldo", description="Seu saldo na loja: ver, depositar por PIX e usar nas compras")
     @app_commands.allowed_installs(guilds=True, users=True)
