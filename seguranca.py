@@ -29,7 +29,7 @@ PIN_ANTIGO = RAIZ / "pin.txt"
 ITERACOES = 200_000
 MAX_TENTATIVAS = 5
 BLOQUEIO = 10 * 60
-EMISSOR = "Smoking Sender"
+EMISSOR = "SMK Market"
 
 _trava = threading.RLock()
 

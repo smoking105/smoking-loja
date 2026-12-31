@@ -1,4 +1,4 @@
-"""Entregas, contas e grupos pela API do Smoking Delivery.
+"""Entregas, contas e grupos pela API do SMK automations.
 
 O bot não envia Robux: cria a entrega no site, acompanha e baixa o comprovante. As contas do
 Roblox ficam no site. A chave da API e a entrega prioritária (2x a taxa) são escolhidas no painel.
@@ -34,7 +34,7 @@ MAXIMO_POR_ENVIO = 10_000
 PAUSA = 2.0  # entre uma consulta e outra da mesma entrega
 ESPERA_RECUPERAVEL = 60 * 60  # sem saldo, sem estoque ou com a chave recusada: segura o pedido pago
 ESPERA_COMPROVANTE = 40.0
-SEM_CHAVE = "Cole a chave da API do Smoking Delivery em Configurações no painel do bot."
+SEM_CHAVE = "Cole a chave da API do SMK automations em Configurações no painel do bot."
 
 _trava = threading.RLock()  # o registro das entregas
 _trava_cache = threading.RLock()  # consultas ao site: separada, para a rede não segurar o registro
@@ -104,9 +104,9 @@ def chamar(metodo: str, rota: str, corpo=None, *, credencial: str | None = None,
         texto = dados.get("message") if isinstance(dados, dict) else ""
         if isinstance(texto, list):
             texto = ", ".join(str(t) for t in texto)
-        raise ApiErro(str(texto or f"O Smoking Delivery respondeu {exc.code}."), exc.code) from exc
+        raise ApiErro(str(texto or f"O SMK automations respondeu {exc.code}."), exc.code) from exc
     except (OSError, ValueError) as exc:
-        raise ApiErro("O Smoking Delivery não respondeu agora.") from exc
+        raise ApiErro("O SMK automations não respondeu agora.") from exc
 
 
 def _guardado(nome: str, segundos: float, ler):
@@ -183,7 +183,7 @@ def conferir_chave(credencial: str) -> None:
             if exc.status == 403:
                 faltam.append(nome)
             elif exc.status == 401:
-                raise EnvioErro("O Smoking Delivery não reconheceu essa chave.") from exc
+                raise EnvioErro("O SMK automations não reconheceu essa chave.") from exc
             else:
                 raise
     if faltam:
@@ -197,10 +197,10 @@ def cookies() -> list[str]:
         r = chamar("GET", "/tasks/plus/cookies")
     except ApiErro as exc:
         if exc.status == 403:
-            raise EnvioErro("Esta chave não pode copiar cookies. No Smoking Delivery, em API Keys, edite a chave "
+            raise EnvioErro("Esta chave não pode copiar cookies. No SMK automations, em API Keys, edite a chave "
                             "e marque \"Copiar os cookies das contas\".") from exc
         if exc.status == 404:
-            raise EnvioErro("O Smoking Delivery ainda não tem essa função. Tente depois que ele atualizar.") from exc
+            raise EnvioErro("O SMK automations ainda não tem essa função. Tente depois que ele atualizar.") from exc
         raise
     return [str(c) for c in (r or {}).get("cookies") or []]
 
@@ -418,7 +418,7 @@ def _acompanhar(codigo: str, registro: dict, ao_sair, refazer_ja: bool = False) 
             parte["motivo"] = str(tarefa.get("errorCode") or "FALHA")
             parte["conta"] = str((tarefa.get("result") or {}).get("account") or "")
             if estado == "CANCELED" and not parte.get("cancelei"):
-                parte["motivo"], parte["erro"] = "CANCELADA", "A entrega foi cancelada no Smoking Delivery."
+                parte["motivo"], parte["erro"] = "CANCELADA", "A entrega foi cancelada no SMK automations."
                 falhou = falhou or parte
             if estado == "FAILED":
                 parte["incerto"] = parte["motivo"] == "INCERTO"
@@ -555,7 +555,7 @@ def _historico(nick: str, quantidade: int, enviado: bool, mensagem: str) -> None
 def _texto_da_falha(registro: dict, falhou: dict) -> str:
     enviado = _enviado(registro)
     ja = f"Já saíram {enviado} Robux. Faltam {registro['total'] - enviado}. " if enviado else ""
-    erro = re.sub(r"J[aá] sa[ií]ram \d+ Robux\.\s*(Faltam \d+\.)?\s*", "", falhou.get("erro") or "A entrega falhou no Smoking Delivery.")
+    erro = re.sub(r"J[aá] sa[ií]ram \d+ Robux\.\s*(Faltam \d+\.)?\s*", "", falhou.get("erro") or "A entrega falhou no SMK automations.")
     if falhou.get("incerto"):
         return f"{ja}RESULTADO INCERTO: estes {falhou['amount']} Robux podem ter saído. Confira no site antes de reenviar. {erro}"
     return f"{ja}{erro}".strip()

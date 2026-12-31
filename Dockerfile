@@ -1,4 +1,4 @@
-# Receita do Smoking Loja no Discloud (MAIN=Dockerfile no discloud.config).
+# Receita do SMK Market no Discloud (MAIN=Dockerfile no discloud.config).
 # Sem apt-get: todas as bibliotecas vêm prontas do pip, nada é compilado.
 FROM python:3.12-slim
 

@@ -639,7 +639,7 @@ def banner_loja(k_anuncio: str, taxa: str, minimo_robux: int = 10) -> bytes:
     pal = _paleta()
     degrade_titulo = pal.degrade_titulo_loja
     _ic_loja(img, "sacola", 58, 50, 34)
-    escrever(img, (106, 78), "SMOKING SENDER", fonte("oswald", 600, 22), pal.ceu, espaco=7)
+    escrever(img, (106, 78), "SMK MARKET", fonte("oswald", 600, 22), pal.ceu, espaco=7)
     escrever(img, (54, 178), "Compre Robux", fonte("inter", 800, 76), TEXTO, brilho=(255, 255, 255, 0.12))
     escrever(img, (54, 268), "Via Plus", fonte("inter", 800, 76), degrade=degrade_titulo, brilho=(*pal.brilho, 0.35))
     escrever(img, (58, 318), "Pague no PIX e receba direto no seu @username.", fonte("inter", 500, 23), MUDO)
@@ -812,7 +812,7 @@ def cartao_compra(nome: str, foto: str, robux: int, valor: str) -> bytes:
     moldura(img)
     _ic_loja(img, "sacola", 48, 34, 32)
     pal = _paleta()
-    escrever(img, (92, 60), "SMOKING SENDER", fonte("oswald", 600, 22), pal.ceu, espaco=6)
+    escrever(img, (92, 60), "SMK MARKET", fonte("oswald", 600, 22), pal.ceu, espaco=6)
     selo(img, "COMPRA", W - 44, 50, paradas=((0, VERDE_ESCURO), (1, (34, 197, 94))), tamanho=16, ancora="r")
 
     retangulo(img, (40, 104, 430, H - 36), 26, fundo=(*pal.painel, 242), borda=(*VERDE, 150), largura=2,
@@ -953,7 +953,7 @@ def cartao_envio(
 
     # marca
     colar_icone(img, "robux", 40, 30, 26)
-    escrever(img, (76, 52), "SMOKING SENDER", fonte("oswald", 600, 18), (*pal.roxo_claro,), espaco=6)
+    escrever(img, (76, 52), "SMK MARKET", fonte("oswald", 600, 18), (*pal.roxo_claro,), espaco=6)
     selo(img, rotulo, W - 40, 44, paradas=paradas, tamanho=16, ancora="r")
 
     # pessoa
@@ -1019,7 +1019,7 @@ def banner_menu(disponivel: int, contas: int, minimo: int = 10, fila: int = 0) -
     img.paste(Image.new("RGBA", img.size, (*pal.roxo, 255)), (0, 0), deco.point(lambda v: v * 10 // 255))
 
     colar_icone(img, "robux", 58, 52, 34)
-    escrever(img, (106, 79), "SMOKING SENDER", fonte("oswald", 600, 22), pal.roxo_claro, espaco=7)
+    escrever(img, (106, 79), "SMK MARKET", fonte("oswald", 600, 22), pal.roxo_claro, espaco=7)
     escrever(img, (54, 186), "Envio de", fonte("inter", 800, 84), TEXTO, brilho=(255, 255, 255, 0.12))
     escrever(img, (54, 278), "Robux", fonte("inter", 800, 84), degrade=pal.degrade_titulo, brilho=(*pal.roxo, 0.35))
     escrever(img, (58, 326), "Pelo Roblox Plus, direto para o @username.", fonte("inter", 500, 23), (*MUDO,))

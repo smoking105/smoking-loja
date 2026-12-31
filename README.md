@@ -1,20 +1,20 @@
-# Smoking Loja
+# SMK Market
 
 Bot de loja para Discord que **entrega Robux e cobra o pagamento automático**,
-usando a API do Smoking Delivery. Você hospeda no seu próprio Discloud, com a sua
+usando a API do SMK automations. Você hospeda no seu próprio Discloud, com a sua
 conta, a sua loja e o seu gateway de pagamento.
 
 ## Como usar (Discloud)
 
-**Baixe o arquivo pronto `SmokingLoja.zip` da última versão:**
+**Baixe o arquivo pronto `SMKMarket.zip` da última versão:**
 
-> https://github.com/smoking105/smoking-loja/releases/latest/download/SmokingLoja.zip
+> https://github.com/smoking105/smoking-loja/releases/latest/download/SMKMarket.zip
 
 > ⚠️ **NÃO use o botão verde "Code → Download ZIP".** Ele embrulha tudo numa
 > subpasta e o Discloud recusa com "discloud.config não encontrado". Use sempre o
-> `SmokingLoja.zip` da Release (link acima).
+> `SMKMarket.zip` da Release (link acima).
 
-1. Baixe o `SmokingLoja.zip` pelo link acima.
+1. Baixe o `SMKMarket.zip` pelo link acima.
 2. No Discloud, suba esse `.zip` **sem descompactar** e configure as **variáveis**
    abaixo (painel do Discloud).
 3. Quando o bot subir, configure pelo Discord (só o dono):
@@ -35,7 +35,7 @@ conta, a sua loja e o seu gateway de pagamento.
 | `PAINEL` | `0` |
 | `DISCORD_TOKEN` | token do seu bot do Discord |
 | `DISCORD_OWNER_ID` | seu ID de usuário do Discord |
-| `DELIVERY_API_KEY` | sua API key do Smoking Delivery |
+| `DELIVERY_API_KEY` | sua API key do SMK automations |
 | **um gateway de pagamento** | configure pelo `/gateway` no Discord, ou pelas variáveis do gateway escolhido (abaixo) |
 
 ### Opcionais
@@ -90,11 +90,11 @@ nele, abra o cupom e escolha o divulgador. Vale para as vendas dali em diante.
 ## Atualizações (não perca dados)
 
 Preços, pedidos, saldo e o gateway ficam na pasta `/home/discloud`, que o Discloud mantém ao
-reiniciar e ao atualizar. Para atualizar, suba o `SmokingLoja.zip` novo **no mesmo app**. Se
+reiniciar e ao atualizar. Para atualizar, suba o `SMKMarket.zip` novo **no mesmo app**. Se
 você apagar o app, os dados vão junto. Faça backup pelo Discloud de vez em quando.
 
 ## O que este bot NÃO faz
 
 Não controla contas, não usa instâncias e não faz login por navegador. Isso tudo
-é do Smoking Delivery, pela API. Aqui é só a sua loja, a cobrança e o pedido de
+é do SMK automations, pela API. Aqui é só a sua loja, a cobrança e o pedido de
 entrega.

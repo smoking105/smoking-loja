@@ -1,4 +1,4 @@
-"""Painel do Smoking Sender: página local (só neste PC) para ver e controlar tudo.
+"""Painel do SMK Market: página local (só neste PC) para ver e controlar tudo.
 
 Abre em http://127.0.0.1:8787. Sobe junto com o bot (bot.py) e usa a mesma fila de
 envios; também roda sozinho com `python painel.py`.
@@ -97,7 +97,7 @@ def _conta(c: dict, ordem: int) -> dict:
 
 
 def _consultar_contas(forcar: bool = False) -> dict:
-    """Contas, saldo e taxas lidos do Smoking Delivery. Sem chave ou sem resposta, diz o motivo."""
+    """Contas, saldo e taxas lidos do SMK automations. Sem chave ou sem resposta, diz o motivo."""
     import contas_locais
 
     locais = len(contas_locais.pendentes())
@@ -543,7 +543,7 @@ async def salvar_config(request: web.Request) -> web.Response:
     delivery = _segredo_novo(corpo.get("delivery_chave"))
     if delivery:
         if not re.fullmatch(r"rk_live_[\w.\-]{10,200}", delivery):
-            return _erro("Essa não parece a chave da API do Smoking Delivery (ela começa com rk_live_).")
+            return _erro("Essa não parece a chave da API do SMK automations (ela começa com rk_live_).")
         await asyncio.to_thread(entrega_api.conferir_chave, delivery)  # recusa antes de trocar a que funciona
         _gravar_env("DELIVERY_API_KEY", delivery)
         entrega_api.esquecer()

@@ -1,6 +1,6 @@
 """Contas que ficaram no cookies.txt das versões antigas do bot.
 
-As contas agora moram no Smoking Delivery. Nada sai deste PC sozinho: só quando o dono clica em
+As contas agora moram no SMK automations. Nada sai deste PC sozinho: só quando o dono clica em
 "Enviar minhas contas para o site". O cookies.txt não é apagado.
 """
 

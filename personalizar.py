@@ -153,7 +153,7 @@ BOTOES_MENU = {
     "pedidos": "Meus pedidos",
     "saldo": "Saldo",
 }
-LINK_FIXO = "https://github.com/smoking105/smoking-sender-releases"
+LINK_FIXO = "https://github.com/smoking105/smoking-loja"
 
 
 def _padrao() -> dict:

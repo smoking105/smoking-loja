@@ -1197,7 +1197,7 @@ LINK_COMUNIDADE = "https://discord.gg/bpgGNwdagm"
 
 
 def tela_bot_gratis() -> discord.ui.LayoutView:
-    """O bot é de graça. O que ele usa para entregar é a conta de cada um no Smoking Delivery."""
+    """O bot é de graça. O que ele usa para entregar é a conta de cada um no SMK automations."""
     view = discord.ui.LayoutView(timeout=None)
     caixa = discord.ui.Container(accent_colour=personalizar.cor("principal"))
     caixa.add_item(discord.ui.TextDisplay(
@@ -1206,17 +1206,17 @@ def tela_bot_gratis() -> discord.ui.LayoutView:
     ))
     caixa.add_item(discord.ui.Separator(spacing=discord.enums.SeparatorSpacing.small))
     caixa.add_item(discord.ui.TextDisplay(
-        f"{m('loja_estoque')} **Precisa do Smoking Delivery**\n"
+        f"{m('loja_estoque')} **Precisa do SMK automations**\n"
         "É o site que guarda as suas contas do Roblox e faz as entregas. "
         "Sem ele o bot não entrega.\n"
-        "1. Crie a sua conta no Smoking Delivery e coloque saldo.\n"
+        "1. Crie a sua conta no SMK automations e coloque saldo.\n"
         "2. Adicione as suas contas do Roblox com Plus.\n"
         "3. Crie uma chave da API e cole em Configurações, no painel do bot.\n"
         "-# O site cobra só uma taxa por entrega. A entrega prioritária custa o dobro da taxa."
     ))
     linha = discord.ui.ActionRow()
     for rotulo, link in (("Baixar o bot", LINK_BOT), ("Abrir o Delivery", LINK_DELIVERY),
-                         ("Smoking Systems", LINK_COMUNIDADE)):
+                         ("SystemK1ng", LINK_COMUNIDADE)):
         linha.add_item(discord.ui.Button(label=rotulo, style=discord.ButtonStyle.link, url=link))
     caixa.add_item(linha)
     view.add_item(caixa)
