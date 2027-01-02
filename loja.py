@@ -473,7 +473,7 @@ def _estoque_das_contas(forcar: bool = False) -> tuple[int, int]:
     """(Robux que as contas do site podem enviar agora, contas prontas). Cache de 45 s."""
     if forcar or time.time() - _cache_estoque["quando"] > 45:
         try:
-            total = entrega_api.estoque(forcar, loja_market=True) if entrega_api.teto_market() else entrega_api.estoque(forcar)
+            total = entrega_api.estoque(forcar, loja_market=True) if entrega_api.market_ativo() else entrega_api.estoque(forcar)
             contas = sum(1 for c in entrega_api.contas() if entrega_api.pode_enviar(c)) if total else 0
         except entrega_api.ApiErro as exc:
             if exc.passageiro and forcar:
@@ -593,8 +593,8 @@ def criar_pedido(
     As contas são consultadas ANTES da trava (é rede e demora): a trava só cobre a
     conta "estoque - reservado" e a reserva, que levam milissegundos.
     """
-    if entrega_api.teto_market():
-        entrega_api.disponibilidade_market(entrega_api.teto_market(), itens)
+    if entrega_api.market_ativo():
+        entrega_api.disponibilidade_market(itens)
     estoque_total, _contas = _estoque_das_contas(forcar=True)
     with _trava:
         motivo = validar_carrinho(itens, estoque_total=estoque_total)
@@ -650,8 +650,8 @@ def criar_pedido_com_saldo(
     """Paga com o saldo da loja: sem PIX e sem a taxa do PIX. Já nasce pago."""
     import saldo
 
-    if entrega_api.teto_market():
-        entrega_api.disponibilidade_market(entrega_api.teto_market(), itens)
+    if entrega_api.market_ativo():
+        entrega_api.disponibilidade_market(itens)
     estoque_total, _contas = _estoque_das_contas(forcar=True)
     with _trava:
         motivo = validar_carrinho(itens, estoque_total=estoque_total)
@@ -703,8 +703,8 @@ def criar_pedido_com_robux(
     """Paga com os Robux da carteira: cada Robux da carteira vira um Robux entregue."""
     import saldo
 
-    if entrega_api.teto_market():
-        entrega_api.disponibilidade_market(entrega_api.teto_market(), itens)
+    if entrega_api.market_ativo():
+        entrega_api.disponibilidade_market(itens)
     estoque_total, _contas = _estoque_das_contas(forcar=True)
     with _trava:
         motivo = validar_carrinho(itens, estoque_total=estoque_total)

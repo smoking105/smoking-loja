@@ -29,7 +29,7 @@ conta, a sua loja e o seu gateway de pagamento.
 
 Na chave de API do Delivery mantenha as permissões anteriores e habilite também
 `market:read`, `market:buy`, `stock:read` e `tasks:write`. A autorização de compra permite gastar
-o saldo disponível da conta vinculada. Cada dono define o teto de sua loja com `/market`.
+o saldo disponível da conta vinculada. Em **Market → Comprar** no painel SMK, salve o K da conta. No Discord, use **/painel → Market** para consultar, ativar ou desligar. Cada compra deve deixar R$ 5,00 para taxas.
 Informe o preço máximo por mil em reais. Taxas de envio repassadas pelo vendedor são cobradas à parte.
 
 Em uma venda de 1.000 Robux com 600 próprios, o bot busca os outros 400 entre os fornecedores

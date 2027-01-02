@@ -16,6 +16,7 @@ import discord
 from discord import app_commands
 
 import divulgador_discord
+import entrega_api
 import feedback
 import loja
 import personalizar
@@ -557,6 +558,33 @@ async def abrir_saldo(interaction: discord.Interaction) -> None:
 
 # ---------------------------------------------------------------- /painel
 
+async def ajustar_market(ativar: bool | None) -> str:
+    import config_bot
+    dados = None
+    if ativar is not False:
+        try:
+            dados = await asyncio.to_thread(entrega_api.disponibilidade_market)
+            if not isinstance(dados, dict) or not dados.get("maxPrice"):
+                return "Salve o K no painel SMK antes de ativar. Nenhuma alteração foi feita."
+        except entrega_api.ApiErro:
+            return ("Não consegui consultar o Market. Confira o K salvo e a chave da API com "
+                    "market:read, market:buy, tasks:write e stock:read. Nada foi alterado.")
+    if ativar is not None:
+        try:
+            config_bot.gravar_env("DELIVERY_MARKET_ENABLED", "1" if ativar else "0")
+        except OSError:
+            return "Não foi possível salvar a configuração da loja."
+        entrega_api.esquecer()
+        loja.esquecer_estoque()
+    if dados is None:
+        return "Market desligado. Novas vendas usam só o estoque próprio."
+    status = "Market ativado. " if ativar else ""
+    return (f"{status}**K salvo:** {_reais(dados['maxPrice'])} por mil\n"
+            f"**Próprio:** {_q(dados['ownStock'])} · **Market:** {_q(dados['marketStock'])} "
+            f"· **Total com Market:** {_q(dados['stock'])} Robux"
+            + ("" if dados.get("online") else "\nAgente offline. Aguarde a conexão para vender."))
+
+
 SECOES = (
     ("menu", "Menu", "loja_carrinho"),
     ("cores", "Cores", "loja_presente"),
@@ -569,6 +597,7 @@ SECOES = (
     ("divulgadores", "Divulgadores", "loja_pessoa"),
     ("avisos", "Aviso de compra", "loja_sacola"),
     ("feedback", "Feedback", "loja_ok"),
+    ("market", "Market", "loja_carrinho"),
 )
 
 
@@ -586,7 +615,13 @@ class Painel(divulgador_discord.Secoes, discord.ui.LayoutView):
             caixa.add_item(discord.ui.TextDisplay(aviso))
         getattr(self, f"_secao_{secao}")(caixa)
         caixa.add_item(discord.ui.Separator(spacing=PEQUENO))
-        for secoes in (SECOES[:3], SECOES[3:6], SECOES[6:]):
+        if caixa._total_count + 16 > 40:
+            linha = discord.ui.ActionRow()
+            linha.add_item(self._botao("Voltar ao painel", "loja_carrinho", discord.ButtonStyle.secondary, self._ir("inicio")))
+            caixa.add_item(linha)
+            self.add_item(caixa)
+            return
+        for secoes in (SECOES[:3], SECOES[3:6], SECOES[6:9], SECOES[9:]):
             navegar = discord.ui.ActionRow()
             for chave, rotulo, emoji in secoes:
                 botao = discord.ui.Button(
@@ -623,6 +658,34 @@ class Painel(divulgador_discord.Secoes, discord.ui.LayoutView):
         botao.callback = callback
         return botao
 
+    def _secao_market(self, caixa: discord.ui.Container) -> None:
+        ativo = entrega_api.market_ativo()
+        caixa.add_item(discord.ui.TextDisplay(
+            f"## {m('loja_carrinho')} Market · {'ativo' if ativo else 'desligado'}\n"
+            "Ao ativar, você autoriza compras automáticas com o saldo da conta SMK vinculada. "
+            "A loja usa primeiro o estoque próprio e compra só o que faltar para novas vendas.\n"
+            "**K máximo:** defina em Market → Comprar → Salvar K no SMK. "
+            "O envio pode ter taxa adicional. A compra deve deixar R$ 5,00 para taxas.\n"
+            "Envios manuais usam só o estoque próprio."
+        ))
+        linha = discord.ui.ActionRow()
+        linha.add_item(self._botao("Desligar Market" if ativo else "Ativar Market", "loja_carrinho",
+                                  discord.ButtonStyle.danger if ativo else discord.ButtonStyle.success,
+                                  self._market_acao(not ativo)))
+        linha.add_item(self._botao("Consultar estoque", "loja_calc", discord.ButtonStyle.secondary,
+                                  self._market_acao(None)))
+        linha.add_item(discord.ui.Button(label="Configurar K", url="https://painel.smokingstore.shop/market"))
+        caixa.add_item(linha)
+
+    def _market_acao(self, ativar: bool | None):
+        async def acao(interaction: discord.Interaction) -> None:
+            if not _bot._dono(interaction):
+                return await interaction.response.send_message("Só o dono configura o Market.", ephemeral=True)
+            await interaction.response.defer()
+            aviso = await ajustar_market(ativar)
+            await interaction.edit_original_response(view=self._novo("market", aviso=aviso))
+        return acao
+
     # ---------------- início
 
     def _secao_inicio(self, caixa: discord.ui.Container) -> None:
@@ -644,6 +707,7 @@ class Painel(divulgador_discord.Secoes, discord.ui.LayoutView):
             f"{sum(personalizar.mensagem_mudada(c) for c in personalizar.MENSAGENS_PADRAO)} de {len(personalizar.MENSAGENS_PADRAO)}\n"
             f"- **Saldo:** {_reais(total)} guardados por {clientes} cliente(s) · pagar com saldo "
             f"{'ligado' if personalizar.saldo_opcao('pagar_com_saldo') else 'desligado'}\n"
+            f"- **Market:** {'ativo' if entrega_api.market_ativo() else 'desligado'}\n"
             f"- **Feedback:** {'ligado' if feedback.ligado() else 'desligado'}"
             f"{cargos}\n"
             "-# Escolha uma seção nos botões abaixo."

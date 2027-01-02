@@ -230,13 +230,16 @@ def pode_enviar(conta: dict) -> int:
     return pode if pode >= ENVIO_MINIMO else 0
 
 
-def teto_market() -> int:
-    valor = os.environ.get("DELIVERY_MARKET_CENTS", "0").strip()
-    return int(valor) if valor.isdigit() and 0 < int(valor) <= 1000000 else 0
+def market_ativo() -> bool:
+    if "DELIVERY_MARKET_ENABLED" in os.environ:
+        return os.environ["DELIVERY_MARKET_ENABLED"].strip() == "1"
+    # Compatibilidade com instalações que já usavam o Market.
+    antigo = os.environ.get("DELIVERY_MARKET_CENTS", "0").strip()
+    return antigo.isdigit() and 0 < int(antigo) <= 1000000
 
 
-def disponibilidade_market(teto: int, itens=None) -> dict:
-    dados = {"maxPrice": teto}
+def disponibilidade_market(itens=None) -> dict:
+    dados = {}
     if itens:
         dados["items"] = [{"nick": i.usuario.strip().lstrip("@"), "amount": int(i.quantidade)} for i in itens]
     return chamar("POST", "/market/availability", dados, prazo=15)
@@ -262,12 +265,11 @@ def estoque(forcar: bool = False, *, loja_market: bool = False) -> int:
         return 0
     if forcar:
         _cache.pop("estoque", None)
-    teto = teto_market() if loja_market else 0
-    if teto:
-        nome = f"market-{teto}"
+    if loja_market and market_ativo():
+        nome = "market"
         if forcar:
             _cache.pop(nome, None)
-        r = _guardado(nome, 10, lambda: disponibilidade_market(teto))
+        r = _guardado(nome, 10, disponibilidade_market)
         return int(r["stock"]) + _minhas_na_fila() if r["online"] else 0
     r = _guardado("estoque", 10, lambda: chamar("GET", "/stock")) or {}
     return max(0, int(r.get("stock") or 0)) + _minhas_na_fila()
@@ -376,7 +378,7 @@ def _pedir_parte(codigo: str, registro: dict, parte: dict) -> None:
     }
     if parte.get("market"):
         r = chamar("POST", "/market/supply", {"nick": registro["nick"].strip().lstrip("@"),
-            "amount": parte["amount"], "maxPrice": parte["market"], "requestId": "bot:" + parte["ext"]})
+            "amount": parte["amount"], "requestId": "bot:" + parte["ext"]})
         tarefa = {"id": "mk-" + r["id"], "status": "QUEUED"}
     else:
         tarefa = chamar("POST", "/tasks", corpo)
@@ -521,7 +523,7 @@ def entregar(codigo: str, nick: str, quantidade: int, *, ao_sair=None, esperar: 
 
     registro = _registro(codigo, nick, quantidade)
     if not registro["partes"] and "market" not in registro:
-        registro["market"] = teto_market() if loja_market else 0
+        registro["market"] = loja_market and market_ativo()
         if registro["market"]:
             registro["rodada"] = secrets.token_hex(16)
         _salvar(codigo, registro)
