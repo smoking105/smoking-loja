@@ -21,6 +21,24 @@ conta, a sua loja e o seu gateway de pagamento.
    - `/painel`: preços e **taxas** da loja
    - `/gateway`: escolhe e configura o **gateway de pagamento**
    - `/prioridade`: liga/desliga a **entrega prioritária**
+   - `/market` ativa ou desativa a compra automática do que faltar. Começa desligado.
+   - `/pedidos` abre a fila privada com filtros, consulta de Pix e opções de entrega.
+   - `/carteiras` abre o extrato e os ajustes de um cliente. Use `10,00` para creditar reais ou `-200 rbx` para retirar Robux.
+
+### Fornecedores opcionais
+
+Na chave de API do Delivery mantenha as permissões anteriores e habilite também
+`market:read`, `market:buy`, `stock:read` e `tasks:write`. A autorização de compra permite gastar
+o saldo disponível da conta vinculada. Cada dono define o teto de sua loja com `/market`.
+Informe o preço máximo por mil em reais. Taxas de envio repassadas pelo vendedor são cobradas à parte.
+
+Em uma venda de 1.000 Robux com 600 próprios, o bot busca os outros 400 entre os fornecedores
+de menor preço anunciado, combinando ofertas se necessário. Cada transferência exige ao menos
+10 Robux. O estoque é consultado antes de cobrar e reservado no Delivery ao enviar o pedido pago.
+Envios manuais não compram de terceiros. As entregas combinadas usam a fila normal.
+
+Em `/pedidos`, confira o histórico antes de reenviar, converter em saldo ou confirmar uma entrega
+manual. **Já entreguei** encerra o pedido sem enviar Robux novamente.
 
 > **Alternativa sem zip:** se o repositório for seu, no painel do Discloud clique em
 > **+ Upload → GitHub**, escolha o repositório e a branch. O Discloud puxa direto

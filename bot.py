@@ -805,7 +805,7 @@ async def _processar(pedido: _Pedido) -> None:
     try:
         _texto, prints = await laco.run_in_executor(_executor, functools.partial(
             entrega_api.entregar, pedido.codigo or entrega_api.codigo_avulso(), pedido.usuario,
-            pedido.quantidade, ao_sair=pedido.ao_sair, avisar=avisar,
+            pedido.quantidade, ao_sair=pedido.ao_sair, avisar=avisar, loja_market=pedido.origem == "loja",
             esperar=entrega_api.ESPERA_RECUPERAVEL if pedido.origem == "loja" else 0,
         ))
     except DestinatarioLimitado as exc:
@@ -1131,6 +1131,38 @@ if os.environ.get("MODO_CLIENTE", "0").strip() == "1":
     import cliente_gateway  # noqa: E402  configura o gateway pelo Discord na cópia self-host
 
     cliente_gateway.registrar(client, sys.modules[__name__])
+
+@client.tree.command(name="market", description="(Dono) Completar vendas com o estoque mais barato do Market")
+@app_commands.allowed_installs(guilds=True, users=True)
+@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+@app_commands.describe(ativar="Usar fornecedores quando faltar estoque próprio?", teto="Preço máximo por mil em reais, sem taxa de envio. Exemplo 45,50")
+async def configurar_market(interaction: discord.Interaction, ativar: bool, teto: str = "") -> None:
+    import config_bot
+    import re
+    if not _dono(interaction):
+        await interaction.response.send_message("Somente o dono do bot pode configurar o Market.", ephemeral=True)
+        return
+    await interaction.response.defer(ephemeral=True)
+    valor = 0
+    if ativar:
+        texto = teto.strip().replace(",", ".")
+        if not re.fullmatch(r"[0-9]{1,5}(?:[.][0-9]{1,2})?", texto) or not 0 < float(texto) <= 10000:
+            await interaction.followup.send("Informe o teto por mil em reais. Exemplo 45,50. A taxa é separada.", ephemeral=True)
+            return
+        valor = round(float(texto)*100)
+        try:
+            await asyncio.to_thread(entrega_api.disponibilidade_market, valor)
+        except entrega_api.ApiErro as exc:
+            await interaction.followup.send("Não alterei o Market. Confira as permissões market:read, market:buy, tasks:write e stock:read no Delivery. " + str(exc)[:170], ephemeral=True)
+            return
+    config_bot.gravar_env("DELIVERY_MARKET_CENTS", str(valor))
+    entrega_api.esquecer()
+    import loja
+    loja.esquecer_estoque()
+    resposta = ("Market ativo. Primeiro usamos seu estoque e compramos só o restante pelo menor preço anunciado, até R$ "
+                + f"{valor/100:.2f}".replace(".", ",") + " por mil. Taxas de envio à parte. As compras usam o saldo do Delivery.") if ativar else "Market desligado. Novas vendas usam só o seu estoque."
+    await interaction.followup.send(resposta, ephemeral=True)
+
 
 _comandos_publicados = False
 

@@ -1838,28 +1838,172 @@ def registrar(client: discord.Client, bot_modulo) -> None:
             ephemeral=True,
         )
 
-    @arvore.command(name="pedidos", description="(Dono) Últimos pedidos da loja")
+    @arvore.command(name="pedidos", description="(Dono) Gerenciar pendentes, entregas, Pix e carteiras")
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(**todos)
     async def pedidos(interaction: discord.Interaction) -> None:
         if not _bot._dono(interaction):
             return await interaction.response.send_message("Só o dono da loja pode usar.", ephemeral=True)
-        lista = loja.recentes(15)
-        if not lista:
-            return await interaction.response.send_message("Nenhum pedido ainda.", ephemeral=True)
-        linhas = [f"{m('loja_sacola')} **Últimos pedidos**"]
-        for p in lista:
-            rotulo, _c, emoji, _t = ESTADOS[p.estado]
-            linhas.append(
-                f"{m(emoji)} `{p.id}` <@{p.cliente_id}> · {_q(p.robux_total)} Robux · "
-                f"{precos.reais(p.valor_centavos / 100)} · {rotulo.lower()}"
-                + (f" · {p.observacao}" if p.observacao else "")
-                + "".join(
-                    f" · @{i.usuario}: faltam {_quanto_falta(i)}"
-                    for i in p.itens if i.estado == "falhou" and i.falta
-                )
-            )
-        await interaction.response.send_message("\n".join(linhas)[:1990], ephemeral=True)
+        view = GestorPedidos(interaction.user.id)
+        await interaction.response.send_message(embed=view.embed, view=view, ephemeral=True)
+
+    @arvore.command(name="carteiras", description="(Dono) Consultar extrato e ajustar reais ou Robux de um cliente")
+    @app_commands.allowed_installs(guilds=True, users=True)
+    @app_commands.allowed_contexts(**todos)
+    @app_commands.describe(cliente="Cliente da loja")
+    async def carteiras(interaction: discord.Interaction, cliente: discord.User) -> None:
+        if not _bot._dono(interaction):
+            return await interaction.response.send_message("Só o dono pode usar.", ephemeral=True)
+        await interaction.response.send_message(view=_painel().TelaSaldo(interaction.user.id, cliente.id, admin=True),ephemeral=True)
+
+
+class GestorPedidos(discord.ui.View):
+    """Fila privada do dono. Cada ação relê o pedido e confirma o estado atual."""
+    filtros = {"pendentes": ("Pendentes", ("problema", "pago", "aguardando")),
+               "problema": ("Com problema", ("problema",)),
+               "pago": ("Em entrega", ("pago",)),
+               "aguardando": ("Aguardando Pix", ("aguardando",)),
+               "todos": ("Histórico", ())}
+
+    def __init__(self, uid, filtro="pendentes", pagina=0, pedido_id=None, confirmar=None):
+        super().__init__(timeout=600)
+        self.uid, self.filtro, self.pagina, self.pedido_id = uid, filtro, pagina, pedido_id
+        self.embed = discord.Embed(colour=ROXO)
+        if pedido_id and (p := loja.obter(pedido_id)):
+            self.detalhe(p, confirmar)
+        else:
+            self.lista()
+
+    async def interaction_check(self, i):
+        if i.user.id == self.uid and _bot._dono(i):
+            return True
+        await i.response.send_message("Somente o dono que abriu a fila pode usá-la.", ephemeral=True)
+        return False
+
+    def botao(self, texto, funcao, linha=2, estilo=discord.ButtonStyle.secondary, desativado=False):
+        b = discord.ui.Button(label=texto, style=estilo, row=linha, disabled=desativado)
+        b.callback = funcao
+        self.add_item(b)
+
+    def abrir(self, pagina=None, pedido=None, confirmar=None):
+        async def navegar(i):
+            v = GestorPedidos(self.uid, self.filtro, self.pagina if pagina is None else pagina, pedido, confirmar)
+            await i.response.edit_message(embed=v.embed, view=v)
+        return navegar
+
+    def lista(self):
+        nome, estados = self.filtros[self.filtro]
+        pedidos = [p for p in loja.recentes(None) if not estados or p.estado in estados]
+        if estados:
+            pedidos.sort(key=lambda p: (estados.index(p.estado), p.criado))
+        paginas = max(1, (len(pedidos)+7)//8)
+        self.pagina = min(max(0,self.pagina),paginas-1)
+        fatia = pedidos[self.pagina*8:self.pagina*8+8]
+        self.embed.title = f"{m('loja_sacola')} Pedidos · {nome} ({len(pedidos)})"
+        self.embed.set_footer(text=f"Página {self.pagina+1} de {paginas}")
+        filtro = discord.ui.Select(row=0, options=[
+            discord.SelectOption(label=titulo, value=k, default=k==self.filtro)
+            for k,(titulo,_) in self.filtros.items()])
+        async def filtrar(i):
+            self.filtro = filtro.values[0]
+            await self.abrir(0)(i)
+        filtro.callback = filtrar
+        self.add_item(filtro)
+        if fatia:
+            campos = []
+            for p in fatia:
+                estado = ESTADOS[p.estado][0]
+                self.embed.add_field(name=f"{p.id} · {estado}", value=(
+                    f"<@{p.cliente_id}> · {_q(p.robux_total)} Robux · {precos.reais(p.valor_centavos/100)} · <t:{int(p.criado)}:R>"),inline=False)
+                campos.append(discord.SelectOption(label=f"{p.id} · {_q(p.robux_total)} Robux"[:100],
+                    description=f"{estado} · {p.cliente_nome}"[:100], value=p.id))
+            sel = discord.ui.Select(placeholder="Gerenciar pedido",row=1,options=campos)
+            async def selecionar(i):
+                await self.abrir(pedido=sel.values[0])(i)
+            sel.callback = selecionar
+            self.add_item(sel)
+        else:
+            self.embed.description = "Nenhum pedido neste filtro."
+        self.botao("Anterior",self.abrir(self.pagina-1),desativado=self.pagina==0)
+        self.botao("Atualizar",self.abrir(),estilo=discord.ButtonStyle.primary)
+        self.botao("Próxima",self.abrir(self.pagina+1),desativado=self.pagina+1>=paginas)
+
+    def detalhe(self,p,confirmar):
+        estado, cor, _, _ = ESTADOS[p.estado]
+        self.embed.title=f"Pedido {p.id} · {estado}"
+        self.embed.colour=cor
+        self.embed.description=(f"<@{p.cliente_id}> · {_q(p.robux_total)} Robux · "
+            f"{precos.reais(p.valor_centavos/100)}\n<t:{int(p.criado)}:f>\n"
+            + discord.utils.escape_mentions(p.observacao or "")[:300])
+        for item in p.itens[:18]:
+            self.embed.add_field(name=f"@{item.usuario} · {item.estado}",
+                value=f"{_q(item.quantidade)} Robux · {item.estado}" + ("" if item.estado in ("entregue","carteira") else f" · faltam {_q(item.falta)}") + "\n"+discord.utils.escape_mentions(item.mensagem or "")[:130],inline=False)
+        self.botao("Voltar",self.abrir(),0)
+        self.botao("Atualizar",self.abrir(pedido=p.id),0)
+        async def carteira(i):
+            await i.response.send_message(view=_painel().TelaSaldo(self.uid,p.cliente_id,admin=True),ephemeral=True)
+        self.botao("Carteira do cliente",carteira,0,discord.ButtonStyle.primary)
+        if p.estado=="aguardando":
+            self.botao("Conferir Pix",self.executar("pix"),1)
+            self.botao("Cancelar Pix pendente",self.abrir(pedido=p.id,confirmar="cancelar"),1)
+        if p.estado=="pago" and any(x.estado=="pendente" for x in p.itens):
+            self.botao("Retomar pendentes",self.executar("retomar"),1)
+        if p.estado=="problema" and p.pago_em and not (p.observacao or "").startswith("Valor pago") and any(x.estado=="falhou" for x in p.itens):
+            self.botao("Reenviar o restante",self.abrir(pedido=p.id,confirmar="reenviar"),1)
+            self.botao("Já entreguei",self.abrir(pedido=p.id,confirmar="manual"),1)
+            self.botao("Creditar restante",self.abrir(pedido=p.id,confirmar="creditar"),1)
+        if confirmar:
+            texto={"manual":"Confirmar que você já entregou todos os itens com falha? Isso encerra o pedido sem enviar Robux.", "reenviar":"Reenviar apenas os Robux que faltam?", "creditar":"Converter o restante em Robux na carteira do cliente?",
+                   "cancelar":"Cancelar este pedido se o Pix ainda não foi recebido?"}[confirmar]
+            self.embed.add_field(name="Confirme antes de prosseguir",value=texto+(" Confira primeiro o histórico da Roblox." if confirmar!="cancelar" else ""),inline=False)
+            self.botao("Confirmar",self.executar(confirmar),2,discord.ButtonStyle.danger)
+            self.botao("Desistir",self.abrir(pedido=p.id),2)
+
+    def executar(self,acao):
+        async def executar(i):
+            await i.response.defer()
+            pid=self.pedido_id
+            if pid in _acoes_dono:
+                return await i.followup.send("Este pedido está sendo conferido.",ephemeral=True)
+            _acoes_dono.add(pid)
+            try:
+                p=loja.obter(pid)
+                if not p:
+                    raise EnvioErro("Pedido não encontrado.")
+                if acao in ("cancelar","pix") and p.estado=="aguardando":
+                    atual,pagou=await asyncio.to_thread(loja.verificar,pid,forcar=True)
+                    if pagou:
+                        await _pagamento_confirmado(atual)
+                    elif acao=="cancelar" and atual.estado=="aguardando":
+                        atual=await asyncio.to_thread(loja.cancelar,pid,p.cliente_id)
+                        await _atualizar_cliente(atual,dm=False)
+                        if atual.topico_id:
+                            await _fechar_topico(atual)
+                elif acao=="retomar" and p.estado=="pago":
+                    await _entregar(pid)
+                elif acao in ("reenviar","creditar","manual") and p.estado=="problema" and p.pago_em and not (p.observacao or "").startswith("Valor pago"):
+                    if acao=="manual":
+                        final, = await asyncio.to_thread(loja.registrar_entregas_manuais,[pid])
+                        loja.esquecer_estoque()
+                        await _atualizar_cliente(final,dm=True)
+                        if final.topico_id:
+                            await _fechar_topico(final)
+                    elif acao=="reenviar":
+                        await reentregar(pid)
+                    else:
+                        await mandar_para_carteira(pid)
+                else:
+                    raise EnvioErro("O estado do pedido mudou. Confira os dados atualizados.")
+            except EnvioErro as exc:
+                await i.followup.send(str(exc)[:500],ephemeral=True)
+            finally:
+                _acoes_dono.discard(pid)
+                v=GestorPedidos(self.uid,self.filtro,self.pagina,pid)
+                await i.edit_original_response(embed=v.embed,view=v)
+        return executar
+
+
+_acoes_dono: set[str] = set()
 
 
 PALAVRAS_MENU = {"menu", "loja", "comprar", "robux", "!menu", "/menu"}

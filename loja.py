@@ -385,7 +385,7 @@ def do_cliente(cliente_id: int, limite: int = 10) -> list[Pedido]:
     return sorted(lista, key=lambda p: -p.criado)[:limite]
 
 
-def recentes(limite: int = 100) -> list[Pedido]:
+def recentes(limite: int | None = 100) -> list[Pedido]:
     with _trava:
         return sorted(_carregar().values(), key=lambda p: -p.criado)[:limite]
 
@@ -473,7 +473,7 @@ def _estoque_das_contas(forcar: bool = False) -> tuple[int, int]:
     """(Robux que as contas do site podem enviar agora, contas prontas). Cache de 45 s."""
     if forcar or time.time() - _cache_estoque["quando"] > 45:
         try:
-            total = entrega_api.estoque(forcar)
+            total = entrega_api.estoque(forcar, loja_market=True) if entrega_api.teto_market() else entrega_api.estoque(forcar)
             contas = sum(1 for c in entrega_api.contas() if entrega_api.pode_enviar(c)) if total else 0
         except entrega_api.ApiErro as exc:
             if exc.passageiro and forcar:
@@ -593,6 +593,8 @@ def criar_pedido(
     As contas são consultadas ANTES da trava (é rede e demora): a trava só cobre a
     conta "estoque - reservado" e a reserva, que levam milissegundos.
     """
+    if entrega_api.teto_market():
+        entrega_api.disponibilidade_market(entrega_api.teto_market(), itens)
     estoque_total, _contas = _estoque_das_contas(forcar=True)
     with _trava:
         motivo = validar_carrinho(itens, estoque_total=estoque_total)
@@ -648,6 +650,8 @@ def criar_pedido_com_saldo(
     """Paga com o saldo da loja: sem PIX e sem a taxa do PIX. Já nasce pago."""
     import saldo
 
+    if entrega_api.teto_market():
+        entrega_api.disponibilidade_market(entrega_api.teto_market(), itens)
     estoque_total, _contas = _estoque_das_contas(forcar=True)
     with _trava:
         motivo = validar_carrinho(itens, estoque_total=estoque_total)
@@ -699,6 +703,8 @@ def criar_pedido_com_robux(
     """Paga com os Robux da carteira: cada Robux da carteira vira um Robux entregue."""
     import saldo
 
+    if entrega_api.teto_market():
+        entrega_api.disponibilidade_market(entrega_api.teto_market(), itens)
     estoque_total, _contas = _estoque_das_contas(forcar=True)
     with _trava:
         motivo = validar_carrinho(itens, estoque_total=estoque_total)
@@ -986,6 +992,37 @@ def para_carteira(pedido_id: str, indice: int | None = None) -> tuple[Pedido, in
 
     passo(f"Loja: pedido {pedido.id}: {total} Robux foram para a carteira de {pedido.cliente_id}.")
     return pedido, total
+
+
+def registrar_entregas_manuais(ids: list[str]) -> list[Pedido]:
+    """Encerra pendências já entregues pelo dono, preservando os pedidos pagos."""
+    import copy
+    with _trava:
+        pedidos = []
+        for pedido_id in dict.fromkeys(ids):
+            pedido = _carregar().get(pedido_id)
+            if (
+                pedido is None or pedido.estado != "problema" or not pedido.pago_em
+                or not any(i.estado == "falhou" for i in pedido.itens)
+                or not all(i.estado in FINAIS for i in pedido.itens)
+            ):
+                raise EnvioErro(f"O pedido {pedido_id} não tem uma reentrega que possa ser cancelada.")
+            pedidos.append(pedido)
+        anteriores = {p.id: copy.deepcopy(p) for p in pedidos}
+        for pedido in pedidos:
+            for item in pedido.itens:
+                if item.estado == "falhou":
+                    item.estado = "entregue"
+                    item.enviado = item.quantidade
+                    item.mensagem = "Entrega manual confirmada pelo dono."
+            pedido.estado = "entregue"
+            pedido.observacao = "Entrega manual confirmada. Reentrega cancelada."
+        try:
+            _salvar()
+        except OSError:
+            _carregar().update(anteriores)
+            raise
+        return pedidos
 
 
 def itens_para_entregar() -> list[tuple[str, int]]:

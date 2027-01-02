@@ -379,6 +379,8 @@ class ModalAjuste(discord.ui.Modal, title="Ajustar carteira"):
         self.cliente_id = cliente_id
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        if not _bot._dono(interaction):
+            return await interaction.response.send_message("Só o dono pode ajustar carteiras.",ephemeral=True)
         bruto = str(self.valor.component.value or "").strip()
         negativo = bruto.startswith("-")
         motivo = str(self.motivo.component.value or "").strip() or "Ajuste da loja"
@@ -1451,6 +1453,8 @@ def registrar(client: discord.Client, bot_modulo) -> None:
             )
         alvo = usuario.id if usuario is not None else interaction.user.id
         aviso = ""
+        if ajuste is not None and robux is not None:
+            return await interaction.response.send_message("Ajuste uma moeda por vez para conferir o novo saldo.",ephemeral=True)
         if ajuste is not None:
             centavos = round(ajuste * 100)
             try:

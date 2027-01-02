@@ -230,7 +230,30 @@ def pode_enviar(conta: dict) -> int:
     return pode if pode >= ENVIO_MINIMO else 0
 
 
-def estoque(forcar: bool = False) -> int:
+def teto_market() -> int:
+    valor = os.environ.get("DELIVERY_MARKET_CENTS", "0").strip()
+    return int(valor) if valor.isdigit() and 0 < int(valor) <= 1000000 else 0
+
+
+def disponibilidade_market(teto: int, itens=None) -> dict:
+    dados = {"maxPrice": teto}
+    if itens:
+        dados["items"] = [{"nick": i.usuario.strip().lstrip("@"), "amount": int(i.quantidade)} for i in itens]
+    return chamar("POST", "/market/availability", dados, prazo=15)
+
+
+def _consultar(tid: str) -> dict:
+    if not tid.startswith("mk-"):
+        return chamar("GET", f"/tasks/{tid}")
+    r = chamar("GET", "/market/orders/" + tid[3:])
+    status = r["status"]
+    state = {"DONE": "SUCCESS", "PARTIAL": "FAILED", "REFUNDED": "FAILED"}.get(status, "RUNNING")
+    return {"status": state, "sent": r["delivered"], "receipts": r.get("receipts", []),
+            "errorCode": "PARCIAL" if r["delivered"] else "DEVOLVIDO",
+            "error": "Confira a devolução no Market." if state == "FAILED" else ""}
+
+
+def estoque(forcar: bool = False, *, loja_market: bool = False) -> int:
     """Robux que as contas podem enviar, SEM descontar as entregas deste bot em andamento.
 
     O site já desconta a própria fila e a loja desconta os pedidos dela. Devolver aqui o que é
@@ -239,6 +262,13 @@ def estoque(forcar: bool = False) -> int:
         return 0
     if forcar:
         _cache.pop("estoque", None)
+    teto = teto_market() if loja_market else 0
+    if teto:
+        nome = f"market-{teto}"
+        if forcar:
+            _cache.pop(nome, None)
+        r = _guardado(nome, 10, lambda: disponibilidade_market(teto))
+        return int(r["stock"]) + _minhas_na_fila() if r["online"] else 0
     r = _guardado("estoque", 10, lambda: chamar("GET", "/stock")) or {}
     return max(0, int(r.get("stock") or 0)) + _minhas_na_fila()
 
@@ -344,7 +374,12 @@ def _pedir_parte(codigo: str, registro: dict, parte: dict) -> None:
         "priority": 1 if parte["prioridade"] else 0,
         "externalId": parte["ext"],
     }
-    tarefa = chamar("POST", "/tasks", corpo)
+    if parte.get("market"):
+        r = chamar("POST", "/market/supply", {"nick": registro["nick"].strip().lstrip("@"),
+            "amount": parte["amount"], "maxPrice": parte["market"], "requestId": "bot:" + parte["ext"]})
+        tarefa = {"id": "mk-" + r["id"], "status": "QUEUED"}
+    else:
+        tarefa = chamar("POST", "/tasks", corpo)
     parte["task"], parte["estado"] = str(tarefa["id"]), str(tarefa.get("status") or "QUEUED")
     _salvar(codigo, registro)
     esquecer()
@@ -361,7 +396,7 @@ def _criar_partes(codigo: str, registro: dict) -> None:
         if not tamanho:
             raise ApiErro(f"Estoque insuficiente: nenhuma conta cobre os {falta} Robux que faltam.", 400)
         parte = {"ext": f"{registro['rodada']}-{len(registro['partes']) + 1}", "amount": tamanho,
-                 "prioridade": prioritaria(), "task": "", "estado": ""}
+                 "prioridade": prioritaria(), "market": registro.get("market", 0), "task": "", "estado": ""}
         registro["partes"].append(parte)
         _salvar(codigo, registro)
         try:
@@ -404,7 +439,7 @@ def _acompanhar(codigo: str, registro: dict, ao_sair, refazer_ja: bool = False) 
         abertas = [p for p in registro["partes"] if p.get("task") and p.get("estado") not in FIM]
         for parte in abertas:
             try:
-                tarefa = chamar("GET", f"/tasks/{parte['task']}")
+                tarefa = _consultar(parte["task"])
             except ApiErro as exc:
                 if exc.status == 404:
                     tarefa = {"status": "FAILED", "errorCode": "INCERTO", "error": "A entrega sumiu do site."}
@@ -441,7 +476,7 @@ def _acompanhar(codigo: str, registro: dict, ao_sair, refazer_ja: bool = False) 
 def _cancelar_na_fila(registro: dict) -> None:
     """O destinatário não pode receber (ou há dúvida): as partes que nem começaram não saem."""
     for parte in registro["partes"]:
-        if parte.get("task") and parte.get("estado") not in FIM and not parte.get("cancelei"):
+        if not parte.get("market") and parte.get("task") and parte.get("estado") not in FIM and not parte.get("cancelei"):
             parte["cancelei"] = True
             try:
                 chamar("POST", f"/tasks/{parte['task']}/cancel", {})
@@ -478,13 +513,18 @@ def _enviado(registro: dict) -> int:
 
 
 def entregar(codigo: str, nick: str, quantidade: int, *, ao_sair=None, esperar: float = 0.0,
-             avisar=None) -> tuple[str, list[Path]]:
+             avisar=None, loja_market: bool = False) -> tuple[str, list[Path]]:
     """Entrega completa. `ao_sair(total)` recebe tudo o que esta entrega já enviou. Levanta DestinatarioLimitado ou EnvioErro, com o que já saiu no texto.
 
     `esperar`: segundos segurando o pedido quando falta saldo, estoque ou chave (pedido já pago)."""
     from registro import passo
 
     registro = _registro(codigo, nick, quantidade)
+    if not registro["partes"] and "market" not in registro:
+        registro["market"] = teto_market() if loja_market else 0
+        if registro["market"]:
+            registro["rodada"] = secrets.token_hex(16)
+        _salvar(codigo, registro)
     if registro["nick"].casefold() != nick.casefold():
         raise EnvioErro("Há outra entrega aberta com este código. Nada foi enviado.")
     limite, avisado, repetiu = time.monotonic() + esperar, False, False
@@ -575,7 +615,7 @@ def comprovantes(codigo: str, esperar: float = 0.0) -> list[Path]:
         prontas = 0
         for tid in ids:
             try:
-                recibos = (chamar("GET", f"/tasks/{tid}") or {}).get("receipts") or []
+                recibos = (_consultar(tid) or {}).get("receipts") or []
             except ApiErro:
                 continue
             baixados = [a for a in (_baixar(tid, i, r) for i, r in enumerate(recibos)) if a]
